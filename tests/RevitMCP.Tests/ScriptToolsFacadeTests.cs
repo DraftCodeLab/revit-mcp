@@ -663,7 +663,18 @@ namespace RevitMCP.Tests
                 var registry = McpToolRegistry.CreateDefault();
                 var describe = new DescribeToolTool(registry);
 
-                JsonNode args = JsonNode.Parse(@"{""names"": [""visual_override"", ""manage_parameters""]}")!;
+                // Default mode omits requestShape (fields are already in inputSchema) and keeps resultShape
+                JsonNode defaultArgs = JsonNode.Parse(@"{""names"": [""visual_override"", ""manage_parameters""]}")!;
+                JsonRpcResponse defaultResp = await describe.ExecuteAsync(cliContext, 98, defaultArgs, CancellationToken.None);
+                JsonNode defaultWrapper = JsonNode.Parse(JsonSerializer.Serialize(defaultResp.Result))!;
+                JsonArray defaultTools = JsonNode.Parse(defaultWrapper["content"]![0]!["text"]!.GetValue<string>())!["tools"]!.AsArray();
+                JsonObject defaultVoFacade = defaultTools[0]!["csharpFacade"]!.AsObject();
+                Assert.Null(defaultVoFacade["requestShape"]);
+                Assert.Null(defaultVoFacade["example"]);
+                Assert.Contains("ErrorMessage", defaultVoFacade["resultShape"]!["VisualOverrideResult"]!.GetValue<string>());
+
+                // Explicit includeRequestShape=true returns requestShape
+                JsonNode args = JsonNode.Parse(@"{""names"": [""visual_override"", ""manage_parameters""], ""includeRequestShape"": true}")!;
                 JsonRpcResponse response = await describe.ExecuteAsync(cliContext, 99, args, CancellationToken.None);
 
                 JsonNode wrapper = JsonNode.Parse(JsonSerializer.Serialize(response.Result))!;
@@ -680,6 +691,13 @@ namespace RevitMCP.Tests
                 JsonObject mpFacade = tools[1]!["csharpFacade"]!.AsObject();
                 Assert.Contains("ErrorMessage", mpFacade["resultShape"]!["ManageParametersResult"]!.GetValue<string>());
                 Assert.NotNull(mpFacade["requestShape"]!["ParameterSpec"]);
+
+                // More than 5 tools per call is rejected
+                JsonNode tooMany = JsonNode.Parse(@"{""names"": [""create_elements"", ""manage_tags"", ""manage_annotations"", ""manage_sheets"", ""manage_dimensions"", ""visual_override""]}")!;
+                JsonRpcResponse tooManyResp = await describe.ExecuteAsync(cliContext, 100, tooMany, CancellationToken.None);
+                JsonNode tooManyWrapper = JsonNode.Parse(JsonSerializer.Serialize(tooManyResp.Result))!;
+                Assert.True(tooManyWrapper["isError"]!.GetValue<bool>());
+                Assert.Contains("at most 5", tooManyWrapper["content"]![0]!["text"]!.GetValue<string>());
             }
             finally
             {

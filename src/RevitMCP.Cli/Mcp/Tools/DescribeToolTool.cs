@@ -11,6 +11,7 @@ namespace RevitMCP.Cli.Mcp.Tools
 {
     public class DescribeToolTool : IMcpTool
     {
+        public const int MaxToolsPerCall = 5;
         private readonly McpToolRegistry _registry;
 
         public DescribeToolTool(McpToolRegistry registry)
@@ -20,8 +21,8 @@ namespace RevitMCP.Cli.Mcp.Tools
 
         public string Name => "describe_tool";
         public string Description =>
-            "Return the description, full input schema, and C# 'Tools' facade call example (csharpFacade) of one or more Revit MCP tools. " +
-            "Works for all 28 registered tools — including the 14 model tools hidden from tools/list in 'code' profile (--profile code). " +
+            "Return the description, full input schema, and C# 'Tools' facade hint (csharpFacade) of up to 5 Revit MCP tools per call (never truncated). " +
+            "Works for all registered tools — including model tools hidden from tools/list in 'code' profile (--profile code). " +
             "Use it before writing execute_csharp chains when parameter names or DTO shapes are unclear.";
         public object InputSchema => new
         {
@@ -37,7 +38,13 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "array",
                     items = new { type = "string" },
-                    description = "Several tool names at once, e.g. ['inspect_family', 'family_parameters']."
+                    maxItems = MaxToolsPerCall,
+                    description = "Up to 5 tool names at once, e.g. ['inspect_family', 'family_parameters']. Split larger lookups into multiple calls."
+                },
+                includeRequestShape = new
+                {
+                    type = "boolean",
+                    description = "Optional: include reflected C# request DTO shape (requestShape) in csharpFacade (default false — all request fields are already in inputSchema)."
                 }
             }
         };
@@ -71,10 +78,20 @@ namespace RevitMCP.Cli.Mcp.Tools
                     "Provide 'name' or 'names' with at least one tool name. Call tools/list to see available tools."));
             }
 
+            var distinctRequested = requested.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (distinctRequested.Count > MaxToolsPerCall)
+            {
+                return Task.FromResult(context.FormatMcpErrorResult(
+                    idValue,
+                    $"describe_tool accepts at most {MaxToolsPerCall} tools per call (requested {distinctRequested.Count}). Split into smaller batches of up to {MaxToolsPerCall} tools."));
+            }
+
+            bool includeRequestShape = arguments?["includeRequestShape"]?.GetValue<bool>() ?? false;
+
             var tools = new JsonArray();
             var unknown = new List<string>();
 
-            foreach (string name in requested.Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (string name in distinctRequested)
             {
                 JsonObject? schema = _registry.GetToolSchema(name);
                 if (schema == null)
@@ -85,29 +102,33 @@ namespace RevitMCP.Cli.Mcp.Tools
 
                 if (ScriptToolCatalog.TryGet(name, out ScriptToolDescriptor? descriptor) && descriptor != null)
                 {
-                    var requestShape = new JsonObject();
-                    foreach (var kv in ScriptDtoShapeFormatter.DescribeTypeGraph(descriptor.RequestType))
-                    {
-                        requestShape[kv.Key] = kv.Value;
-                    }
-
                     var resultShape = new JsonObject();
                     foreach (var kv in ScriptDtoShapeFormatter.DescribeTypeGraph(descriptor.ResultType))
                     {
                         resultShape[kv.Key] = kv.Value;
                     }
 
-                    schema["csharpFacade"] = new JsonObject
+                    var facade = new JsonObject
                     {
                         ["method"] = $"Tools.{descriptor.FacadeMethodName}",
                         ["callExample"] = descriptor.CSharpExample,
                         ["typedExample"] = $"Tools.{descriptor.FacadeMethodName}(new {descriptor.RequestType.Name} {{ ... }})",
-                        ["example"] = descriptor.CSharpExample,
                         ["requestType"] = descriptor.RequestType.Name,
                         ["resultType"] = descriptor.ResultType.Name,
-                        ["requestShape"] = requestShape,
                         ["resultShape"] = resultShape
                     };
+
+                    if (includeRequestShape)
+                    {
+                        var requestShape = new JsonObject();
+                        foreach (var kv in ScriptDtoShapeFormatter.DescribeTypeGraph(descriptor.RequestType))
+                        {
+                            requestShape[kv.Key] = kv.Value;
+                        }
+                        facade["requestShape"] = requestShape;
+                    }
+
+                    schema["csharpFacade"] = facade;
                 }
 
                 tools.Add(schema);
@@ -132,7 +153,10 @@ namespace RevitMCP.Cli.Mcp.Tools
                 payload["unknown"] = unknownArray;
             }
 
-            return Task.FromResult(context.FormatMcpTextResult(idValue, payload.ToJsonString(context.JsonOptions)));
+            return Task.FromResult(context.FormatMcpTextResult(
+                idValue,
+                payload.ToJsonString(context.JsonOptions),
+                bypassOutputGuard: true));
         }
     }
 }

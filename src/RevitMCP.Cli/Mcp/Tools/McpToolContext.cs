@@ -65,9 +65,9 @@ namespace RevitMCP.Cli.Mcp.Tools
                 : Task.CompletedTask;
         }
 
-        public JsonRpcResponse FormatMcpTextResult(object? idValue, string text, bool isError = false)
+        public JsonRpcResponse FormatMcpTextResult(object? idValue, string text, bool isError = false, bool bypassOutputGuard = false)
         {
-            string guardedText = GuardTextOutput(text);
+            string guardedText = bypassOutputGuard ? text : GuardTextOutput(text);
             return JsonRpcResponse.Success(idValue, new
             {
                 content = new[]

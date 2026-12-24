@@ -429,7 +429,122 @@ namespace RevitMCP.Plugin.Commands
                 return IndependentTag.Create(doc, requestedSymbol.Id, view.Id, reference, hasLeader, orientation, headPoint);
             }
 
+            try
+            {
+                IndependentTag? created = IndependentTag.Create(doc, view.Id, reference, hasLeader, tagMode, orientation, headPoint);
+                if (created != null) return created;
+            }
+            catch
+            {
+                // Fallback below when Revit has no default tag registered for this category (e.g. right after LoadFamily).
+            }
+
+            FamilySymbol? fallbackSymbol = TryFindFallbackTagSymbol(doc, elem, tagMode);
+            if (fallbackSymbol != null)
+            {
+                if (!fallbackSymbol.IsActive)
+                {
+                    fallbackSymbol.Activate();
+                }
+                return IndependentTag.Create(doc, fallbackSymbol.Id, view.Id, reference, hasLeader, orientation, headPoint);
+            }
+
+            // Re-throw the original Revit error when no suitable tag family exists in the document.
             return IndependentTag.Create(doc, view.Id, reference, hasLeader, tagMode, orientation, headPoint);
+        }
+
+        private static readonly Dictionary<BuiltInCategory, BuiltInCategory> ElementToTagCategoryMap = new()
+        {
+            [BuiltInCategory.OST_Walls] = BuiltInCategory.OST_WallTags,
+            [BuiltInCategory.OST_Doors] = BuiltInCategory.OST_DoorTags,
+            [BuiltInCategory.OST_Windows] = BuiltInCategory.OST_WindowTags,
+            [BuiltInCategory.OST_Floors] = BuiltInCategory.OST_FloorTags,
+            [BuiltInCategory.OST_Roofs] = BuiltInCategory.OST_RoofTags,
+            [BuiltInCategory.OST_Ceilings] = BuiltInCategory.OST_CeilingTags,
+            [BuiltInCategory.OST_StructuralColumns] = BuiltInCategory.OST_StructuralColumnTags,
+            [BuiltInCategory.OST_StructuralFraming] = BuiltInCategory.OST_StructuralFramingTags,
+            [BuiltInCategory.OST_StructuralFoundation] = BuiltInCategory.OST_StructuralFoundationTags,
+            [BuiltInCategory.OST_GenericModel] = BuiltInCategory.OST_GenericModelTags,
+            [BuiltInCategory.OST_Furniture] = BuiltInCategory.OST_FurnitureTags,
+            [BuiltInCategory.OST_Casework] = BuiltInCategory.OST_CaseworkTags,
+            [BuiltInCategory.OST_PlumbingFixtures] = BuiltInCategory.OST_PlumbingFixtureTags,
+            [BuiltInCategory.OST_MechanicalEquipment] = BuiltInCategory.OST_MechanicalEquipmentTags,
+            [BuiltInCategory.OST_ElectricalEquipment] = BuiltInCategory.OST_ElectricalEquipmentTags,
+            [BuiltInCategory.OST_ElectricalFixtures] = BuiltInCategory.OST_ElectricalFixtureTags,
+            [BuiltInCategory.OST_LightingFixtures] = BuiltInCategory.OST_LightingFixtureTags,
+            [BuiltInCategory.OST_DuctCurves] = BuiltInCategory.OST_DuctTags,
+            [BuiltInCategory.OST_PipeCurves] = BuiltInCategory.OST_PipeTags,
+            [BuiltInCategory.OST_Rebar] = BuiltInCategory.OST_RebarTags,
+            [BuiltInCategory.OST_Stairs] = BuiltInCategory.OST_StairsTags,
+            [BuiltInCategory.OST_Parking] = BuiltInCategory.OST_ParkingTags,
+            [BuiltInCategory.OST_CurtainWallPanels] = BuiltInCategory.OST_CurtainWallPanelTags,
+            [BuiltInCategory.OST_SpecialityEquipment] = BuiltInCategory.OST_SpecialityEquipmentTags,
+            [BuiltInCategory.OST_Rooms] = BuiltInCategory.OST_RoomTags,
+            [BuiltInCategory.OST_Areas] = BuiltInCategory.OST_AreaTags,
+            [BuiltInCategory.OST_MEPSpaces] = BuiltInCategory.OST_MEPSpaceTags
+        };
+
+        private static FamilySymbol? TryFindFallbackTagSymbol(Document doc, Element elem, TagMode tagMode)
+        {
+            if (tagMode == TagMode.TM_ADDBY_MATERIAL)
+            {
+                return FindFirstTagSymbolOfCategory(doc, BuiltInCategory.OST_MaterialTags);
+            }
+
+            Category? elemCat = elem.Category;
+            if (elemCat != null)
+            {
+                long rawCat = elemCat.Id.ToLongId();
+                if (rawCat >= int.MinValue && rawCat <= int.MaxValue && Enum.IsDefined(typeof(BuiltInCategory), (int)rawCat))
+                {
+                    var elemBic = (BuiltInCategory)(int)rawCat;
+                    if (ElementToTagCategoryMap.TryGetValue(elemBic, out BuiltInCategory mappedTagBic))
+                    {
+                        FamilySymbol? exact = FindFirstTagSymbolOfCategory(doc, mappedTagBic);
+                        if (exact != null) return exact;
+                    }
+                    else
+                    {
+                        // Heuristic for unmapped BuiltInCategory: OST_<Name>s -> OST_<Name>Tags or OST_<Name> -> OST_<Name>Tags
+                        string bicName = elemBic.ToString();
+                        string stem = bicName.EndsWith("s", StringComparison.Ordinal) ? bicName.Substring(0, bicName.Length - 1) : bicName;
+                        if (Enum.TryParse<BuiltInCategory>(stem + "Tags", out BuiltInCategory guessedTagBic))
+                        {
+                            FamilySymbol? guessed = FindFirstTagSymbolOfCategory(doc, guessedTagBic);
+                            if (guessed != null) return guessed;
+                        }
+                    }
+                }
+            }
+
+            return FindFirstTagSymbolOfCategory(doc, BuiltInCategory.OST_MultiCategoryTags);
+        }
+
+        private static FamilySymbol? FindFirstTagSymbolOfCategory(Document doc, BuiltInCategory tagCategory)
+        {
+            try
+            {
+                ElementId catId = new ElementId(tagCategory);
+                ElementId defaultId = doc.GetDefaultFamilyTypeId(catId);
+                if (defaultId != null && defaultId != ElementId.InvalidElementId &&
+                    doc.GetElement(defaultId) is FamilySymbol defaultSym)
+                {
+                    return defaultSym;
+                }
+
+                var symbols = new FilteredElementCollector(doc)
+                    .OfClass(typeof(FamilySymbol))
+                    .OfCategory(tagCategory)
+                    .WhereElementIsElementType()
+                    .Cast<FamilySymbol>()
+                    .ToList();
+
+                return symbols.FirstOrDefault(s => s.IsActive) ?? symbols.FirstOrDefault();
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private static void ExecuteCreateMultiReference(Document doc, View view, ManageTagsRequest request, ManageTagsResult result)

@@ -2467,58 +2467,70 @@ namespace RevitMCP.Plugin.Commands
                 return $"{c.Red},{c.Green},{c.Blue}";
             }
 
-            // 1. FamilySymbol-based annotation/detail/titleblock/tag types (single collector pass)
+            // 1. FamilySymbol-based annotation/detail/titleblock/tag types (single collector pass; per-element try/catch so one invalid symbol never drops the whole catalog)
             try
             {
-                foreach (FamilySymbol sym in new FilteredElementCollector(doc)
+                var symbolCollector = new FilteredElementCollector(doc)
                     .OfClass(typeof(FamilySymbol))
-                    .Cast<FamilySymbol>())
-                {
-                    Category? cat = sym.Category;
-                    if (cat == null) continue;
-                    string? bicName = ResolveBuiltInCategoryName(cat);
-                    long rawCatId = cat.Id.ToLongId();
+                    .WhereElementIsElementType();
 
-                    if (rawCatId == (long)BuiltInCategory.OST_TitleBlocks)
+                foreach (Element el in symbolCollector)
+                {
+                    if (el is not FamilySymbol sym) continue;
+                    try
                     {
-                        writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                        Category? cat = sym.Category;
+                        if (cat == null) continue;
+                        string? bicName = ResolveBuiltInCategoryName(cat);
+                        long rawCatId = cat.Id.ToLongId();
+                        string familyName = SafeGetFamilyName(sym) ?? string.Empty;
+                        string typeName = sym.Name ?? string.Empty;
+                        bool isActive = false;
+                        try { isActive = sym.IsActive; } catch { }
+
+                        if (rawCatId == (long)BuiltInCategory.OST_TitleBlocks)
                         {
-                            Kind = "at_tb",
-                            ElementId = sym.Id.ToLongId(),
-                            FamilyName = sym.FamilyName ?? string.Empty,
-                            TypeName = sym.Name ?? string.Empty,
-                            IsActive = sym.IsActive
-                        }, DumpJsonOptions));
-                    }
-                    else if (rawCatId == (long)BuiltInCategory.OST_GenericAnnotation ||
-                             rawCatId == (long)BuiltInCategory.OST_DetailComponents)
-                    {
-                        writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                            writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                            {
+                                Kind = "at_tb",
+                                ElementId = sym.Id.ToLongId(),
+                                FamilyName = familyName,
+                                TypeName = typeName,
+                                IsActive = isActive
+                            }, DumpJsonOptions));
+                        }
+                        else if (rawCatId == (long)BuiltInCategory.OST_GenericAnnotation ||
+                                 rawCatId == (long)BuiltInCategory.OST_DetailComponents)
                         {
-                            Kind = "at_sym",
-                            ElementId = sym.Id.ToLongId(),
-                            FamilyName = sym.FamilyName ?? string.Empty,
-                            TypeName = sym.Name ?? string.Empty,
-                            Category = cat.Name ?? string.Empty,
-                            BuiltInCategoryName = bicName,
-                            IsActive = sym.IsActive
-                        }, DumpJsonOptions));
-                    }
-                    else if (cat.CategoryType == CategoryType.Annotation &&
-                             bicName != null &&
-                             bicName.IndexOf("Tag", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                            writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                            {
+                                Kind = "at_sym",
+                                ElementId = sym.Id.ToLongId(),
+                                FamilyName = familyName,
+                                TypeName = typeName,
+                                Category = cat.Name ?? string.Empty,
+                                BuiltInCategoryName = bicName,
+                                IsActive = isActive
+                            }, DumpJsonOptions));
+                        }
+                        else if (cat.CategoryType == CategoryType.Annotation &&
+                                 bicName != null &&
+                                 (bicName.IndexOf("Tag", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                  bicName.IndexOf("Keynote", StringComparison.OrdinalIgnoreCase) >= 0))
                         {
-                            Kind = "at_tag",
-                            ElementId = sym.Id.ToLongId(),
-                            FamilyName = sym.FamilyName ?? string.Empty,
-                            TypeName = sym.Name ?? string.Empty,
-                            Category = cat.Name ?? string.Empty,
-                            BuiltInCategoryName = bicName,
-                            IsActive = sym.IsActive
-                        }, DumpJsonOptions));
+                            writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                            {
+                                Kind = "at_tag",
+                                ElementId = sym.Id.ToLongId(),
+                                FamilyName = familyName,
+                                TypeName = typeName,
+                                Category = cat.Name ?? string.Empty,
+                                BuiltInCategoryName = bicName,
+                                IsActive = isActive
+                            }, DumpJsonOptions));
+                        }
                     }
+                    catch { }
                 }
             }
             catch { }

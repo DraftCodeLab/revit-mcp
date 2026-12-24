@@ -132,7 +132,8 @@ namespace RevitMCP.Cli.Mcp.Tools
     {
         public string Name => "manage_sheets";
         public string Description =>
-            "Create and compose Revit sheets and views: create_sheet (optionally with batch viewports[]), place_viewport (single or batch viewports[] with workAreaMm and center/next_free auto-layout + overlap checks against viewports and schedules), place_schedule, move_viewport (single or batch moves[] in one transaction), align_viewports, duplicate_view (with optional immediate crop & template), set_crop (explicit or framing elementIds, returns CropBoxMm), create_section (section/detail by line & depth in mm), and create_callout.";
+            "Create and compose Revit sheets and views: create_sheet, place_viewport, place_schedule, move_viewport, align_viewports, duplicate_view, set_crop, create_section, create_callout, inspect. " +
+            "BATCH TIPS (1 call instead of many): pass viewports[] directly to create_sheet (or place_viewport) to place all views in 1 transaction with workAreaMm & center/next_free auto-layout; pass cropMinMm/cropMaxMm (or elementIds) directly to duplicate_view to duplicate+crop in 1 call; pass moves[] to move_viewport to reposition multiple viewports in 1 transaction.";
 
         public object InputSchema => new
         {
