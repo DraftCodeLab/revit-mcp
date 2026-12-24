@@ -160,10 +160,13 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new StageSqlTool());
             registry.Register(new ApplyChangesTool());
 
-            // Modeling tools
+            // Modeling & Documentation tools
             registry.Register(new TransformElementsTool());
             registry.Register(new CreateElementsTool());
             registry.Register(new ManageDimensionsTool());
+            registry.Register(new ManageTagsTool());
+            registry.Register(new ManageAnnotationsTool());
+            registry.Register(new ManageSheetsTool());
 
             // Analysis, UI & Vision tools
             registry.Register(new ExportViewImageTool());

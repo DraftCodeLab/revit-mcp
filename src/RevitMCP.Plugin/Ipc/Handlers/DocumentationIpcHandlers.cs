@@ -1,0 +1,122 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using RevitMCP.Plugin.Commands;
+using RevitMCP.Shared.Commands;
+using RevitMCP.Shared.Ipc;
+using RevitMCP.Shared.Protocol;
+using RevitMCP.Shared.Utils;
+
+namespace RevitMCP.Plugin.Ipc.Handlers
+{
+    public class ManageTagsIpcHandler : IIpcHandler
+    {
+        private readonly IpcContext _context;
+
+        public ManageTagsIpcHandler(IpcContext context)
+        {
+            _context = context ?? throw new ArgumentNullException(nameof(context));
+        }
+
+        public string Method => "manage_tags";
+        public bool RequiresIdleUi => true;
+
+        public async Task<JsonRpcResponse> HandleAsync(JsonRpcRequest request, CancellationToken cancellationToken)
+        {
+            if (!IpcRequestHelper.TryParseParams<ManageTagsRequest>(request, Method, out var req, out var errorResponse))
+            {
+                return errorResponse!;
+            }
+
+            int itemCount = req.ElementIds?.Count ?? req.TagIds?.Count ?? req.MultiReference?.ElementIds?.Count ?? 0;
+            string summary = HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "tags", itemCount);
+            string agent = HumanFriendlyNaming.ResolveAgentName(req.AgentName);
+
+            return await IpcRequestHelper.DispatchWithActivityAsync(
+                _context,
+                request.Id,
+                agent,
+                summary,
+                app => new ManageTagsHandler().Execute(app, req),
+                res =>
+                {
+                    List<long>? affected = res.CreatedTagIds ?? res.UpdatedTagIds ?? res.DeletedTagIds;
+                    return (res.Success, affected, res.ErrorMessage);
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public class ManageAnnotationsIpcHandler : IIpcHandler
+    {
+        private readonly IpcContext _context;
+
+        public ManageAnnotationsIpcHandler(IpcContext context)
+        {
+            _context = context ?? throw new ArgumentNullException(nameof(context));
+        }
+
+        public string Method => "manage_annotations";
+        public bool RequiresIdleUi => true;
+
+        public async Task<JsonRpcResponse> HandleAsync(JsonRpcRequest request, CancellationToken cancellationToken)
+        {
+            if (!IpcRequestHelper.TryParseParams<ManageAnnotationsRequest>(request, Method, out var req, out var errorResponse))
+            {
+                return errorResponse!;
+            }
+
+            int itemCount = req.ElementIds?.Count ?? req.OuterLoop?.Count ?? 1;
+            string summary = HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "annotations", itemCount);
+            string agent = HumanFriendlyNaming.ResolveAgentName(req.AgentName);
+
+            return await IpcRequestHelper.DispatchWithActivityAsync(
+                _context,
+                request.Id,
+                agent,
+                summary,
+                app => new ManageAnnotationsHandler().Execute(app, req),
+                res =>
+                {
+                    List<long>? affected = res.CreatedElementIds ?? res.DeletedElementIds;
+                    return (res.Success, affected, res.ErrorMessage);
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public class ManageSheetsIpcHandler : IIpcHandler
+    {
+        private readonly IpcContext _context;
+
+        public ManageSheetsIpcHandler(IpcContext context)
+        {
+            _context = context ?? throw new ArgumentNullException(nameof(context));
+        }
+
+        public string Method => "manage_sheets";
+        public bool RequiresIdleUi => true;
+
+        public async Task<JsonRpcResponse> HandleAsync(JsonRpcRequest request, CancellationToken cancellationToken)
+        {
+            if (!IpcRequestHelper.TryParseParams<ManageSheetsRequest>(request, Method, out var req, out var errorResponse))
+            {
+                return errorResponse!;
+            }
+
+            int itemCount = req.ViewportIds?.Count ?? req.ElementIds?.Count ?? 1;
+            string summary = HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "sheets", itemCount);
+            string agent = HumanFriendlyNaming.ResolveAgentName(req.AgentName);
+
+            return await IpcRequestHelper.DispatchWithActivityAsync(
+                _context,
+                request.Id,
+                agent,
+                summary,
+                app => new ManageSheetsHandler().Execute(app, req),
+                res => (res.Success, res.AffectedElementIds, res.ErrorMessage),
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+}

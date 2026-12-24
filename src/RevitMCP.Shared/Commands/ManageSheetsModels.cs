@@ -1,0 +1,107 @@
+using System.Collections.Generic;
+using RevitMCP.Shared.Scripting;
+
+namespace RevitMCP.Shared.Commands
+{
+    public class ManageSheetsRequest : IAgentAction
+    {
+        /// <summary>
+        /// 'inspect' | 'create_sheet' | 'place_viewport' | 'place_schedule' |
+        /// 'move_viewport' | 'align_viewports' | 'duplicate_view' | 'set_crop' |
+        /// 'create_section' | 'create_callout'.
+        /// </summary>
+        public string Action { get; set; } = "inspect";
+
+        // --- Sheet targeting / creation ---
+        public long? SheetId { get; set; }
+        public string? SheetNumber { get; set; }
+        public string? SheetName { get; set; }
+        public long? TitleBlockTypeId { get; set; }
+        public string? TitleBlockName { get; set; }
+
+        // --- View / Viewport / Schedule ---
+        public long? ViewId { get; set; }
+        public long? ViewportId { get; set; }
+        public List<long>? ViewportIds { get; set; }
+        public long? ViewportTypeId { get; set; }
+        public string? ViewportTypeName { get; set; }
+        public long? ScheduleId { get; set; }
+        public string? ScheduleName { get; set; }
+
+        /// <summary>Position on sheet in mm from bottom-left of sheet (or titleblock origin).</summary>
+        public UvPointMm? PositionMm { get; set; }
+
+        /// <summary>Auto-layout mode for 'place_viewport': 'center' or 'next_free'.</summary>
+        public string? AutoLayout { get; set; }
+
+        /// <summary>Alignment axis for 'align_viewports': 'left' | 'right' | 'top' | 'bottom' | 'center_x' | 'center_y'.</summary>
+        public string? AlignMode { get; set; }
+
+        // --- Duplicate view / template ---
+        /// <summary>'duplicate' (default) | 'with_detailing' | 'as_dependent'.</summary>
+        public string? DuplicateOption { get; set; }
+        public string? NewViewName { get; set; }
+        public long? ViewTemplateId { get; set; }
+        public string? ViewTemplateName { get; set; }
+
+        // --- CropBox ---
+        public bool? CropBoxActive { get; set; }
+        public bool? CropBoxVisible { get; set; }
+        public UvPointMm? CropMinMm { get; set; }
+        public UvPointMm? CropMaxMm { get; set; }
+        /// <summary>Optional element IDs to frame for 'set_crop' or 'create_callout'.</summary>
+        public List<long>? ElementIds { get; set; }
+        /// <summary>Margin around framed elements in mm (default 1000).</summary>
+        public double MarginMm { get; set; } = 1000.0;
+
+        // --- Section / Callout ---
+        public TransformPoint3D? StartMm { get; set; }
+        public TransformPoint3D? EndMm { get; set; }
+        /// <summary>Section view depth (far clip offset) in mm (default 3000).</summary>
+        public double DepthMm { get; set; } = 3000.0;
+        /// <summary>Optional bottom elevation of section box in mm.</summary>
+        public double? MinZMm { get; set; }
+        /// <summary>Optional top elevation of section box in mm.</summary>
+        public double? MaxZMm { get; set; }
+        /// <summary>Flip section viewing direction (default false).</summary>
+        public bool FlipDirection { get; set; }
+        /// <summary>Use Detail view family type instead of Section for 'create_section' (default false).</summary>
+        public bool AsDetail { get; set; }
+        public long? ViewFamilyTypeId { get; set; }
+        public string? ViewFamilyTypeName { get; set; }
+
+        public string? TransactionName { get; set; }
+        public string? ActionSummary { get; set; }
+        public string? AgentName { get; set; }
+    }
+
+    public class SheetViewportInfo
+    {
+        public long ViewportId { get; set; }
+        public long ViewId { get; set; }
+        public string? ViewName { get; set; }
+        public string? DetailNumber { get; set; }
+        public UvPointMm? CenterMm { get; set; }
+        public UvBoxMm? OutlineMm { get; set; }
+    }
+
+    public class ManageSheetsResult
+    {
+        public bool Success { get; set; } = true;
+        public string Action { get; set; } = string.Empty;
+        public long? SheetId { get; set; }
+        public string? SheetNumber { get; set; }
+        public string? SheetName { get; set; }
+        public long? ViewId { get; set; }
+        public string? ViewName { get; set; }
+        public long? ViewportId { get; set; }
+        public long? ScheduleInstanceId { get; set; }
+        public UvBoxMm? TitleBlockOutlineMm { get; set; }
+        public List<SheetViewportInfo>? Viewports { get; set; }
+        public List<long>? AffectedElementIds { get; set; }
+        public List<string>? LayoutWarnings { get; set; }
+        public string? Message { get; set; }
+        public string? ErrorMessage { get; set; }
+        public List<WarningRecord>? Warnings { get; set; }
+    }
+}

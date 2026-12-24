@@ -12,9 +12,17 @@ namespace RevitMCP.Plugin.Failures
         private readonly IScriptExecutionContext? _context;
         private int _resolveAttempts;
 
+        public List<WarningRecord> CapturedWarnings { get; } = new List<WarningRecord>();
+
         public SmartFailuresPreprocessor(IScriptExecutionContext? context = null)
         {
             _context = context;
+        }
+
+        private void Record(WarningRecord record)
+        {
+            CapturedWarnings.Add(record);
+            _context?.AddWarning(record);
         }
 
         public FailureProcessingResult PreprocessFailures(FailuresAccessor failuresAccessor)
@@ -41,7 +49,7 @@ namespace RevitMCP.Plugin.Failures
                 {
                     // Non-critical warning (e.g. Duplicate Mark, wall overlap, off-axis, room tag outside):
                     // Automatically delete warning to prevent modal dialog popup in Revit!
-                    _context?.AddWarning(new WarningRecord
+                    Record(new WarningRecord
                     {
                         Severity = "Warning",
                         DefinitionId = defId,
@@ -58,7 +66,7 @@ namespace RevitMCP.Plugin.Failures
                     {
                         if (_resolveAttempts >= 3)
                         {
-                            _context?.AddWarning(new WarningRecord
+                            Record(new WarningRecord
                             {
                                 Severity = "Error",
                                 DefinitionId = defId,
@@ -71,7 +79,7 @@ namespace RevitMCP.Plugin.Failures
                         else
                         {
                             failuresAccessor.ResolveFailure(failure);
-                            _context?.AddWarning(new WarningRecord
+                            Record(new WarningRecord
                             {
                                 Severity = "Error",
                                 DefinitionId = defId,
@@ -84,7 +92,7 @@ namespace RevitMCP.Plugin.Failures
                     }
                     else
                     {
-                        _context?.AddWarning(new WarningRecord
+                        Record(new WarningRecord
                         {
                             Severity = "Error",
                             DefinitionId = defId,

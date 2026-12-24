@@ -598,6 +598,45 @@ namespace RevitMCP.Cli.Client
                 };
         }
 
+        public async Task<ManageTagsResult> ManageTagsAsync(ManageTagsRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("manage_tags", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"manage_tags failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new ManageTagsResult();
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<ManageTagsResult>(json, ResponseJsonOptions) ?? new ManageTagsResult();
+        }
+
+        public async Task<ManageAnnotationsResult> ManageAnnotationsAsync(ManageAnnotationsRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("manage_annotations", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"manage_annotations failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new ManageAnnotationsResult();
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<ManageAnnotationsResult>(json, ResponseJsonOptions) ?? new ManageAnnotationsResult();
+        }
+
+        public async Task<ManageSheetsResult> ManageSheetsAsync(ManageSheetsRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("manage_sheets", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"manage_sheets failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new ManageSheetsResult();
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<ManageSheetsResult>(json, ResponseJsonOptions) ?? new ManageSheetsResult();
+        }
+
         public async Task LogActivityAsync(LogActivityRequest request, CancellationToken cancellationToken = default)
         {
             try

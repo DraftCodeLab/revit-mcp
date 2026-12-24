@@ -57,6 +57,9 @@ namespace RevitMCP.Shared.Scripting
         ExportViewDxfResult ExportViewDxf(ExportViewDxfRequest? request = null);
         ExportViewImageResult ExportViewImage(ExportViewImageRequest? request = null);
         ManageDocumentsResult ManageDocuments(ManageDocumentsRequest? request = null);
+        ManageTagsResult ManageTags(ManageTagsRequest? request = null);
+        ManageAnnotationsResult ManageAnnotations(ManageAnnotationsRequest? request = null);
+        ManageSheetsResult ManageSheets(ManageSheetsRequest? request = null);
     }
 
     /// <summary>
@@ -141,6 +144,15 @@ namespace RevitMCP.Shared.Scripting
 
         public ManageDocumentsResult ManageDocuments(ManageDocumentsRequest? request = null) =>
             (ManageDocumentsResult)ExecuteCore("manage_documents", request ?? new ManageDocumentsRequest(), ThrowOnError)!;
+
+        public ManageTagsResult ManageTags(ManageTagsRequest? request = null) =>
+            (ManageTagsResult)ExecuteCore("manage_tags", request ?? new ManageTagsRequest(), ThrowOnError)!;
+
+        public ManageAnnotationsResult ManageAnnotations(ManageAnnotationsRequest? request = null) =>
+            (ManageAnnotationsResult)ExecuteCore("manage_annotations", request ?? new ManageAnnotationsRequest(), ThrowOnError)!;
+
+        public ManageSheetsResult ManageSheets(ManageSheetsRequest? request = null) =>
+            (ManageSheetsResult)ExecuteCore("manage_sheets", request ?? new ManageSheetsRequest(), ThrowOnError)!;
 
         protected abstract object? ExecuteCore(string toolName, object request, bool throwOnError);
 

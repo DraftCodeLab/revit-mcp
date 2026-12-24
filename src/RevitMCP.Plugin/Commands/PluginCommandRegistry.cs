@@ -325,6 +325,45 @@ namespace RevitMCP.Plugin.Commands
                     Warnings = res.SuppressedWarnings
                 }));
 
+            // 17. manage_tags
+            registry.Register(new PluginCommand<ManageTagsRequest, ManageTagsResult>(
+                "manage_tags",
+                isReadOnly: false,
+                (ctx, req) => new ManageTagsHandler().Execute(ctx.App, req, ctx.Doc),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    AffectedElementIds = res.CreatedTagIds ?? res.UpdatedTagIds ?? res.DeletedTagIds,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
+            // 18. manage_annotations
+            registry.Register(new PluginCommand<ManageAnnotationsRequest, ManageAnnotationsResult>(
+                "manage_annotations",
+                isReadOnly: false,
+                (ctx, req) => new ManageAnnotationsHandler().Execute(ctx.App, req, ctx.Doc),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    AffectedElementIds = res.CreatedElementIds ?? res.DeletedElementIds,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
+            // 19. manage_sheets
+            registry.Register(new PluginCommand<ManageSheetsRequest, ManageSheetsResult>(
+                "manage_sheets",
+                isReadOnly: false,
+                (ctx, req) => new ManageSheetsHandler().Execute(ctx.App, req, ctx.Doc),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    AffectedElementIds = res.AffectedElementIds,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
             return registry;
         }
 

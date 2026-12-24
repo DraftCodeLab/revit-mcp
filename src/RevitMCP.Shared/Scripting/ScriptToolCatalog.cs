@@ -144,7 +144,28 @@ namespace RevitMCP.Shared.Scripting
                 nameof(IRevitToolsFacade.ManageDocuments),
                 typeof(ManageDocumentsRequest),
                 typeof(ManageDocumentsResult),
-                "Tools.Call<ManageDocumentsResult>(\"manage_documents\", new { action = \"list\" })")
+                "Tools.Call<ManageDocumentsResult>(\"manage_documents\", new { action = \"list\" })"),
+
+            new ScriptToolDescriptor(
+                "manage_tags",
+                nameof(IRevitToolsFacade.ManageTags),
+                typeof(ManageTagsRequest),
+                typeof(ManageTagsResult),
+                "Tools.Call<ManageTagsResult>(\"manage_tags\", new { action = \"tag_elements\", elementIds = ids, autoStagger = true })"),
+
+            new ScriptToolDescriptor(
+                "manage_annotations",
+                nameof(IRevitToolsFacade.ManageAnnotations),
+                typeof(ManageAnnotationsRequest),
+                typeof(ManageAnnotationsResult),
+                "Tools.Call<ManageAnnotationsResult>(\"manage_annotations\", new { action = \"create_filled_region\", outerLoop = new[] { new { x = 0, y = 0 }, new { x = 1000, y = 0 }, new { x = 1000, y = 500 }, new { x = 0, y = 500 } } })"),
+
+            new ScriptToolDescriptor(
+                "manage_sheets",
+                nameof(IRevitToolsFacade.ManageSheets),
+                typeof(ManageSheetsRequest),
+                typeof(ManageSheetsResult),
+                "Tools.Call<ManageSheetsResult>(\"manage_sheets\", new { action = \"create_sheet\", sheetNumber = \"A-101\", sheetName = \"Floor Plan\" })")
         };
 
         private static readonly Dictionary<string, ScriptToolDescriptor> ByName = BuildLookup();
