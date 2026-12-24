@@ -28,7 +28,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     {
         public string Name => "sync_db";
         public string Description =>
-            "Export the active Revit document (and optionally loaded RevitLinkInstance files) into a local SQLite read-model (core tables: meta, links, levels, elements, param_defs, parameters, lookup_elements; optional extensions: views, sheets, viewports, schedule_instances, geometry, spatial_elements, element_relations; views: v_types, v_element_params, v_sheet_views). TIP for large models: pass categories + paramNames (or includeParams=false for structure overview) for fast syncs. If an external script (e.g. Python sqlite3) reads the returned dbPath directly, open it read-only (file:<dbPath>?mode=ro) to avoid locking subsequent sync_db calls.";
+            "Export the active Revit document (and optionally loaded RevitLinkInstance files) into a local SQLite read-model (core tables: meta, links, levels, elements, param_defs, parameters, lookup_elements; optional extensions: views, sheets, viewports, schedule_instances, geometry, spatial_elements, element_relations, warnings, warning_elements; views: v_types, v_element_params, v_sheet_views, v_warnings). TIP for large models: pass categories + paramNames (or includeParams=false for structure overview) for fast syncs. If an external script (e.g. Python sqlite3) reads the returned dbPath directly, open it read-only (file:<dbPath>?mode=ro) to avoid locking subsequent sync_db calls.";
 
         public object InputSchema => new
         {
@@ -88,6 +88,11 @@ namespace RevitMCP.Cli.Mcp.Tools
                     type = "boolean",
                     description = "If true, export Stage 5C element_relations (host_row_id, super_component_row_id, group_row_id, assembly_row_id, room_row_id, from_room_row_id, to_room_row_id; default false)."
                 },
+                includeWarnings = new
+                {
+                    type = "boolean",
+                    description = "If true, export model warnings from Document.GetWarnings() into warnings(warning_id, definition_id, severity, description, element_count), warning_elements(warning_id, element_id, element_row_id, role), and v_warnings (default false)."
+                },
                 forceFull = new
                 {
                     type = "boolean",
@@ -122,7 +127,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     {
         public string Name => "query_sql";
         public string Description =>
-            "Run a ReadOnly SQL query (SELECT / WITH) against the local SQLite model snapshot (and attached staging.db if present). Key schemas: elements(row_id, link_row_id, unique_id, element_id, is_type, category, category_id, family_name, type_name, type_row_id, level_row_id, workset_name), param_defs(param_id, name, guid, built_in_param, storage_type, unit_symbol), parameters(element_row_id, param_id, value_text, value_num, value_element_id, is_readonly), levels(row_id, link_row_id, unique_id, element_id, name, elev_mm), links(link_row_id, unique_id, element_id, name, doc_title, is_loaded), lookup_elements(unique_id, element_id, kind, name), meta(key, value); optional extensions (keyed by element_row_id): views, sheets, viewports, schedule_instances, geometry, spatial_elements, element_relations; views: v_types, v_element_params, v_sheet_views, v_staged_diff; staging: staging.staged_param_updates, staging.staged_type_changes, staging.staged_deletes.";
+            "Run a ReadOnly SQL query (SELECT / WITH) against the local SQLite model snapshot (and attached staging.db if present). Key schemas: elements(row_id, link_row_id, unique_id, element_id, is_type, category, category_id, family_name, type_name, type_row_id, level_row_id, workset_name), param_defs(param_id, name, guid, built_in_param, storage_type, unit_symbol), parameters(element_row_id, param_id, value_text, value_num, value_element_id, is_readonly), levels(row_id, link_row_id, unique_id, element_id, name, elev_mm), links(link_row_id, unique_id, element_id, name, doc_title, is_loaded), lookup_elements(unique_id, element_id, kind, name), meta(key, value); optional extensions: views, sheets, viewports, schedule_instances, geometry, spatial_elements, element_relations, warnings, warning_elements; views: v_types, v_element_params, v_sheet_views, v_warnings, v_staged_diff; staging: staging.staged_param_updates, staging.staged_type_changes, staging.staged_deletes.";
 
         public object InputSchema => new
         {
@@ -132,7 +137,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 sql = new
                 {
                     type = "string",
-                    description = "Read-only SQL query (SELECT / WITH). Tables: meta, links, levels, elements, param_defs, lookup_elements, parameters, views, sheets, viewports, schedule_instances, geometry, spatial_elements, element_relations, staging.staged_*; views: v_types, v_element_params, v_sheet_views, v_staged_diff."
+                    description = "Read-only SQL query (SELECT / WITH). Tables: meta, links, levels, elements, param_defs, lookup_elements, parameters, views, sheets, viewports, schedule_instances, geometry, spatial_elements, element_relations, warnings, warning_elements, staging.staged_*; views: v_types, v_element_params, v_sheet_views, v_warnings, v_staged_diff."
                 },
                 limit = new
                 {

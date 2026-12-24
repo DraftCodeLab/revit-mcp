@@ -76,6 +76,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
             if (req.IncludeViews) parts.Add("+views");
             if (req.IncludeGeometry) parts.Add("+geometry");
             if (req.IncludeRelations) parts.Add("+relations");
+            if (req.IncludeWarnings) parts.Add("+warnings");
             return string.Join("; ", parts);
         }
     }

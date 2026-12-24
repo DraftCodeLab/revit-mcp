@@ -21,7 +21,7 @@ namespace RevitMCP.Cli.Database
         public const int DefaultQueryLimit = 200;
         public const int MaxQueryLimit = 1000;
         private const int QueryTimeoutSeconds = 15;
-        private const int CurrentSchemaVersion = 3;
+        private const int CurrentSchemaVersion = 4;
 
         private static readonly JsonSerializerOptions DumpJsonOptions = new()
         {
@@ -180,6 +180,7 @@ namespace RevitMCP.Cli.Database
                     int importedGeometries = 0;
                     int importedSpatialElements = 0;
                     int importedRelations = 0;
+                    int importedWarnings = 0;
                     string syncedAtUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
 
                     var connString = new SqliteConnectionStringBuilder
@@ -219,6 +220,8 @@ namespace RevitMCP.Cli.Database
                             ExecuteNonQuery(conn, tx, "DELETE FROM geometry;");
                             ExecuteNonQuery(conn, tx, "DELETE FROM spatial_elements;");
                             ExecuteNonQuery(conn, tx, "DELETE FROM element_relations;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM warning_elements;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM warnings;");
 
                             var linkUidToRowId = new Dictionary<string, long>(StringComparer.Ordinal);
                             var levelKeyToRowId = new Dictionary<(long LinkRowId, string UniqueId), long>();
@@ -230,6 +233,7 @@ namespace RevitMCP.Cli.Database
                             var deferredViewports = new List<(long ElementRowId, long LinkRowId, ModelDbDumpRecord Rec)>();
                             var deferredScheduleInstances = new List<(long ElementRowId, long LinkRowId, ModelDbDumpRecord Rec)>();
                             var deferredRelations = new List<(long ElementRowId, long LinkRowId, ModelDbDumpRecord Rec)>();
+                            var deferredWarnings = new List<ModelDbDumpRecord>();
 
                             using var upsertLinkCmd = conn.CreateCommand();
                             upsertLinkCmd.Transaction = tx;
@@ -717,6 +721,12 @@ namespace RevitMCP.Cli.Database
                                         deferredRelations.Add((targetRowId, targetLinkRowId, rec));
                                         break;
                                     }
+
+                                    case "warn":
+                                    {
+                                        deferredWarnings.Add(rec);
+                                        break;
+                                    }
                                 }
                             }
 
@@ -857,6 +867,12 @@ namespace RevitMCP.Cli.Database
                                 }
                             }
 
+                            // Model warnings (doc.GetWarnings())
+                            if (deferredWarnings.Count > 0)
+                            {
+                                importedWarnings = InsertWarnings(conn, tx, deferredWarnings);
+                            }
+
                             // Resolve any out-of-order type/level links (e.g., synthetic dumps in tests)
                             if (deferredTypeLinks.Count > 0)
                             {
@@ -931,7 +947,8 @@ namespace RevitMCP.Cli.Database
                                 linkNames = pluginResult.ScopeLinkNames,
                                 includeViews = pluginResult.IncludeViews,
                                 includeGeometry = pluginResult.IncludeGeometry,
-                                includeRelations = pluginResult.IncludeRelations
+                                includeRelations = pluginResult.IncludeRelations,
+                                includeWarnings = pluginResult.IncludeWarnings
                             }, MetaJsonOptions));
                             WriteFreshnessMeta(conn, tx, pluginResult);
 
@@ -983,6 +1000,7 @@ namespace RevitMCP.Cli.Database
                         GeometryCount = importedGeometries,
                         SpatialElementCount = importedSpatialElements,
                         RelationCount = importedRelations,
+                        WarningCount = importedWarnings,
                         ExportDurationMs = pluginResult.ExportDurationMs,
                         ImportDurationMs = sw.ElapsedMilliseconds,
                         TotalDurationMs = pluginResult.ExportDurationMs + sw.ElapsedMilliseconds,
@@ -994,7 +1012,8 @@ namespace RevitMCP.Cli.Database
                         ScopeLinkNames = pluginResult.ScopeLinkNames,
                         IncludeViews = pluginResult.IncludeViews,
                         IncludeGeometry = pluginResult.IncludeGeometry,
-                        IncludeRelations = pluginResult.IncludeRelations
+                        IncludeRelations = pluginResult.IncludeRelations,
+                        IncludeWarnings = pluginResult.IncludeWarnings
                     };
                 }
             }
@@ -1359,9 +1378,12 @@ namespace RevitMCP.Cli.Database
             {
                 ExecuteNonQuery(conn, null, @"
                     PRAGMA foreign_keys = OFF;
+                    DROP VIEW IF EXISTS v_warnings;
                     DROP VIEW IF EXISTS v_sheet_views;
                     DROP VIEW IF EXISTS v_element_params;
                     DROP VIEW IF EXISTS v_types;
+                    DROP TABLE IF EXISTS warning_elements;
+                    DROP TABLE IF EXISTS warnings;
                     DROP TABLE IF EXISTS schedule_instances;
                     DROP TABLE IF EXISTS viewports;
                     DROP TABLE IF EXISTS sheets;
@@ -1639,12 +1661,151 @@ namespace RevitMCP.Cli.Database
                 CREATE INDEX IF NOT EXISTS idx_rel_room      ON element_relations(room_row_id);
                 CREATE INDEX IF NOT EXISTS idx_rel_from_room ON element_relations(from_room_row_id);
                 CREATE INDEX IF NOT EXISTS idx_rel_to_room   ON element_relations(to_room_row_id);
+
+                -- Model warnings (doc.GetWarnings())
+                CREATE TABLE IF NOT EXISTS warnings (
+                    warning_id    INTEGER PRIMARY KEY,
+                    definition_id TEXT NOT NULL,
+                    severity      TEXT NOT NULL,
+                    description   TEXT NOT NULL,
+                    element_count INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_warnings_def ON warnings(definition_id);
+
+                CREATE TABLE IF NOT EXISTS warning_elements (
+                    warning_id     INTEGER NOT NULL REFERENCES warnings(warning_id) ON DELETE CASCADE,
+                    element_id     INTEGER NOT NULL,
+                    element_row_id INTEGER REFERENCES elements(row_id) ON DELETE SET NULL,
+                    role           TEXT NOT NULL DEFAULT 'failing',
+                    PRIMARY KEY (warning_id, element_id, role)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_warning_elements_eid ON warning_elements(element_id);
+                CREATE INDEX IF NOT EXISTS idx_warning_elements_row ON warning_elements(element_row_id);
+
+                CREATE VIEW IF NOT EXISTS v_warnings AS
+                SELECT
+                    w.warning_id,
+                    w.definition_id,
+                    w.severity,
+                    w.description,
+                    w.element_count,
+                    we.role,
+                    we.element_id,
+                    we.element_row_id,
+                    e.unique_id,
+                    e.category,
+                    e.family_name,
+                    e.type_name,
+                    l.name AS level_name
+                FROM warnings w
+                LEFT JOIN warning_elements we ON we.warning_id = w.warning_id
+                LEFT JOIN elements e ON e.row_id = we.element_row_id
+                LEFT JOIN levels l ON l.row_id = e.level_row_id;
             ");
 
             if (schemaVersion != CurrentSchemaVersion)
             {
                 ExecuteNonQuery(conn, null, $"PRAGMA user_version = {CurrentSchemaVersion};");
             }
+        }
+
+        private static int InsertWarnings(
+            SqliteConnection conn,
+            SqliteTransaction tx,
+            List<ModelDbDumpRecord> deferredWarnings)
+        {
+            var hostEidToRowId = new Dictionary<long, long>();
+            using (var mapCmd = conn.CreateCommand())
+            {
+                mapCmd.Transaction = tx;
+                mapCmd.CommandText = "SELECT element_id, row_id FROM elements WHERE link_row_id = 0;";
+                using var reader = mapCmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    long eid = reader.GetInt64(0);
+                    long rid = reader.GetInt64(1);
+                    hostEidToRowId[eid] = rid;
+                }
+            }
+
+            using var insWarnCmd = conn.CreateCommand();
+            insWarnCmd.Transaction = tx;
+            insWarnCmd.CommandText = @"
+                INSERT OR REPLACE INTO warnings (warning_id, definition_id, severity, description, element_count)
+                VALUES ($wid, $def, $sev, $desc, $cnt);";
+            var pWid = insWarnCmd.Parameters.Add("$wid", SqliteType.Integer);
+            var pDef = insWarnCmd.Parameters.Add("$def", SqliteType.Text);
+            var pSev = insWarnCmd.Parameters.Add("$sev", SqliteType.Text);
+            var pDesc = insWarnCmd.Parameters.Add("$desc", SqliteType.Text);
+            var pCnt = insWarnCmd.Parameters.Add("$cnt", SqliteType.Integer);
+            insWarnCmd.Prepare();
+
+            using var insElemCmd = conn.CreateCommand();
+            insElemCmd.Transaction = tx;
+            insElemCmd.CommandText = @"
+                INSERT OR IGNORE INTO warning_elements (warning_id, element_id, element_row_id, role)
+                VALUES ($wid, $eid, $erid, $role);";
+            var pWeWid = insElemCmd.Parameters.Add("$wid", SqliteType.Integer);
+            var pWeEid = insElemCmd.Parameters.Add("$eid", SqliteType.Integer);
+            var pWeErid = insElemCmd.Parameters.Add("$erid", SqliteType.Integer);
+            var pWeRole = insElemCmd.Parameters.Add("$role", SqliteType.Text);
+            insElemCmd.Prepare();
+
+            int inserted = 0;
+            int fallbackOrdinal = 0;
+            var seenEids = new HashSet<long>();
+
+            foreach (ModelDbDumpRecord rec in deferredWarnings)
+            {
+                fallbackOrdinal++;
+                int wid = rec.WarningId > 0 ? rec.WarningId : fallbackOrdinal;
+
+                seenEids.Clear();
+                if (rec.WarningFailingElementIds != null)
+                {
+                    foreach (long eid in rec.WarningFailingElementIds) seenEids.Add(eid);
+                }
+                if (rec.WarningAdditionalElementIds != null)
+                {
+                    foreach (long eid in rec.WarningAdditionalElementIds) seenEids.Add(eid);
+                }
+
+                pWid.Value = wid;
+                pDef.Value = rec.WarningDefinitionId ?? string.Empty;
+                pSev.Value = string.IsNullOrEmpty(rec.WarningSeverity) ? "Warning" : rec.WarningSeverity!;
+                pDesc.Value = rec.WarningDescription ?? string.Empty;
+                pCnt.Value = seenEids.Count;
+                insWarnCmd.ExecuteNonQuery();
+                inserted++;
+
+                if (rec.WarningFailingElementIds != null)
+                {
+                    foreach (long eid in rec.WarningFailingElementIds)
+                    {
+                        pWeWid.Value = wid;
+                        pWeEid.Value = eid;
+                        pWeErid.Value = hostEidToRowId.TryGetValue(eid, out long rid) ? (object)rid : DBNull.Value;
+                        pWeRole.Value = "failing";
+                        insElemCmd.ExecuteNonQuery();
+                    }
+                }
+
+                if (rec.WarningAdditionalElementIds != null)
+                {
+                    foreach (long eid in rec.WarningAdditionalElementIds)
+                    {
+                        pWeWid.Value = wid;
+                        pWeEid.Value = eid;
+                        pWeErid.Value = hostEidToRowId.TryGetValue(eid, out long rid) ? (object)rid : DBNull.Value;
+                        pWeRole.Value = "additional";
+                        insElemCmd.ExecuteNonQuery();
+                    }
+                }
+            }
+
+            return inserted;
         }
 
         private static IEnumerable<ModelDbDumpRecord> StreamRecords(string path)

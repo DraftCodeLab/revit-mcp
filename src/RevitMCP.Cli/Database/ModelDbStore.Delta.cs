@@ -215,6 +215,7 @@ namespace RevitMCP.Cli.Database
                     GeometryCount = counts.Geometries,
                     SpatialElementCount = counts.SpatialElements,
                     RelationCount = counts.Relations,
+                    WarningCount = counts.Warnings,
                     ExportDurationMs = pluginResult.ExportDurationMs,
                     ImportDurationMs = sw.ElapsedMilliseconds,
                     TotalDurationMs = pluginResult.ExportDurationMs + sw.ElapsedMilliseconds,
@@ -226,7 +227,8 @@ namespace RevitMCP.Cli.Database
                     ScopeLinkNames = pluginResult.ScopeLinkNames,
                     IncludeViews = pluginResult.IncludeViews,
                     IncludeGeometry = pluginResult.IncludeGeometry,
-                    IncludeRelations = pluginResult.IncludeRelations
+                    IncludeRelations = pluginResult.IncludeRelations,
+                    IncludeWarnings = pluginResult.IncludeWarnings
                 };
             }
         }
@@ -285,6 +287,7 @@ namespace RevitMCP.Cli.Database
                         var deferredTypeLinks = new List<(long RowId, string TypeUid)>();
                         var deferredLevelLinks = new List<(long RowId, string LevelUid)>();
                         var deferredRelations = new List<(long ElementRowId, ModelDbDumpRecord Rec)>();
+                        var deferredWarnings = new List<ModelDbDumpRecord>();
 
                         using var upsertLevelCmd = conn.CreateCommand();
                         upsertLevelCmd.Transaction = tx;
@@ -625,6 +628,12 @@ namespace RevitMCP.Cli.Database
                                         deferredRelations.Add((targetRowId, rec));
                                         break;
                                     }
+
+                                    case "warn":
+                                    {
+                                        deferredWarnings.Add(rec);
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -673,6 +682,17 @@ namespace RevitMCP.Cli.Database
                                 pFrm.Value = frmVal;
                                 pTrm.Value = trmVal;
                                 cmd.ExecuteNonQuery();
+                            }
+                        }
+
+                        // Refresh model warnings in full on delta when includeWarnings is enabled
+                        if (pluginResult.IncludeWarnings)
+                        {
+                            ExecuteNonQuery(conn, tx, "DELETE FROM warning_elements;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM warnings;");
+                            if (deferredWarnings.Count > 0)
+                            {
+                                InsertWarnings(conn, tx, deferredWarnings);
                             }
                         }
 
@@ -768,6 +788,7 @@ namespace RevitMCP.Cli.Database
                         GeometryCount = counts.Geometries,
                         SpatialElementCount = counts.SpatialElements,
                         RelationCount = counts.Relations,
+                        WarningCount = counts.Warnings,
                         ExportDurationMs = pluginResult.ExportDurationMs,
                         ImportDurationMs = sw.ElapsedMilliseconds,
                         TotalDurationMs = pluginResult.ExportDurationMs + sw.ElapsedMilliseconds,
@@ -779,7 +800,8 @@ namespace RevitMCP.Cli.Database
                         ScopeLinkNames = pluginResult.ScopeLinkNames,
                         IncludeViews = pluginResult.IncludeViews,
                         IncludeGeometry = pluginResult.IncludeGeometry,
-                        IncludeRelations = pluginResult.IncludeRelations
+                        IncludeRelations = pluginResult.IncludeRelations,
+                        IncludeWarnings = pluginResult.IncludeWarnings
                     };
                 }
             }
@@ -867,6 +889,7 @@ namespace RevitMCP.Cli.Database
             public int Geometries { get; init; }
             public int SpatialElements { get; init; }
             public int Relations { get; init; }
+            public int Warnings { get; init; }
         }
 
         private static TableCounts ReadTableCounts(SqliteConnection conn)
@@ -886,7 +909,8 @@ namespace RevitMCP.Cli.Database
                 ScheduleInstances = QueryScalarInt(conn, "SELECT COUNT(*) FROM schedule_instances;"),
                 Geometries = QueryScalarInt(conn, "SELECT COUNT(*) FROM geometry;"),
                 SpatialElements = QueryScalarInt(conn, "SELECT COUNT(*) FROM spatial_elements;"),
-                Relations = QueryScalarInt(conn, "SELECT COUNT(*) FROM element_relations;")
+                Relations = QueryScalarInt(conn, "SELECT COUNT(*) FROM element_relations;"),
+                Warnings = QueryScalarInt(conn, "SELECT COUNT(*) FROM warnings;")
             };
         }
 

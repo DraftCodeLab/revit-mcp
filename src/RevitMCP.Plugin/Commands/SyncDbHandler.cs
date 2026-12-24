@@ -163,6 +163,7 @@ namespace RevitMCP.Plugin.Commands
             int geometryCount = 0;
             int spatialElementCount = 0;
             int relationCount = 0;
+            int warningCount = 0;
             var scopeCategories = new List<string>();
             List<string>? scopeParamNames = null;
             if (request.ParamNames != null && request.ParamNames.Count > 0)
@@ -217,7 +218,8 @@ namespace RevitMCP.Plugin.Commands
                 scopeLinkNames,
                 request.IncludeViews,
                 request.IncludeGeometry,
-                request.IncludeRelations);
+                request.IncludeRelations,
+                request.IncludeWarnings);
 
             Units hostUnitsForHash = doc.GetUnits();
             string unitsHash = ComputeUnitsHash(hostUnitsForHash);
@@ -279,6 +281,7 @@ namespace RevitMCP.Plugin.Commands
                             IncludeViews = request.IncludeViews,
                             IncludeGeometry = request.IncludeGeometry,
                             IncludeRelations = request.IncludeRelations,
+                            IncludeWarnings = request.IncludeWarnings,
                             DocVersionGuid = docVersionGuid,
                             DocNumberOfSaves = docNumberOfSaves,
                             DocIsModified = docIsModified,
@@ -680,6 +683,12 @@ namespace RevitMCP.Plugin.Commands
                             ref spatialElementCount,
                             ref relationCount);
                     }
+
+                    // 5f. Model warnings (doc.GetWarnings())
+                    if (request.IncludeWarnings)
+                    {
+                        EmitWarnings(doc, writer, ref warningCount);
+                    }
                 }
 
                 sw.Stop();
@@ -712,6 +721,7 @@ namespace RevitMCP.Plugin.Commands
                     GeometryCount = geometryCount,
                     SpatialElementCount = spatialElementCount,
                     RelationCount = relationCount,
+                    WarningCount = warningCount,
                     ExportDurationMs = sw.ElapsedMilliseconds,
                     ScopeCategories = scopeCategories.Count > 0 ? scopeCategories : null,
                     ActiveViewOnly = request.ActiveViewOnly,
@@ -722,6 +732,7 @@ namespace RevitMCP.Plugin.Commands
                     IncludeViews = request.IncludeViews,
                     IncludeGeometry = request.IncludeGeometry,
                     IncludeRelations = request.IncludeRelations,
+                    IncludeWarnings = request.IncludeWarnings,
                     DocVersionGuid = docVersionGuid,
                     DocNumberOfSaves = docNumberOfSaves,
                     DocIsModified = docIsModified,
@@ -2071,6 +2082,7 @@ namespace RevitMCP.Plugin.Commands
                 int geometryCount = 0;
                 int spatialElementCount = 0;
                 int relationCount = 0;
+            int warningCount = 0;
 
                 using (var fs = new FileStream(dumpFilePath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
                 using (var writer = new StreamWriter(fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), 65536))
@@ -2179,6 +2191,11 @@ namespace RevitMCP.Plugin.Commands
                             ref spatialElementCount,
                             ref relationCount);
                     }
+
+                    if (request.IncludeWarnings)
+                    {
+                        EmitWarnings(doc, writer, ref warningCount);
+                    }
                 }
 
                 sw.Stop();
@@ -2206,6 +2223,7 @@ namespace RevitMCP.Plugin.Commands
                     GeometryCount = geometryCount,
                     SpatialElementCount = spatialElementCount,
                     RelationCount = relationCount,
+                    WarningCount = warningCount,
                     ExportDurationMs = sw.ElapsedMilliseconds,
                     ScopeCategories = scopeCategories.Count > 0 ? scopeCategories : null,
                     ActiveViewOnly = request.ActiveViewOnly,
@@ -2215,6 +2233,7 @@ namespace RevitMCP.Plugin.Commands
                     IncludeViews = request.IncludeViews,
                     IncludeGeometry = request.IncludeGeometry,
                     IncludeRelations = request.IncludeRelations,
+                    IncludeWarnings = request.IncludeWarnings,
                     DocVersionGuid = docVersionGuid,
                     DocNumberOfSaves = docNumberOfSaves,
                     DocIsModified = docIsModified,
@@ -2236,6 +2255,90 @@ namespace RevitMCP.Plugin.Commands
             }
         }
 
+        private static void EmitWarnings(
+            Document doc,
+            StreamWriter writer,
+            ref int warningCount)
+        {
+            IList<FailureMessage>? warnings;
+            try
+            {
+                warnings = doc.GetWarnings();
+            }
+            catch
+            {
+                return;
+            }
+
+            if (warnings == null || warnings.Count == 0)
+            {
+                return;
+            }
+
+            int ordinal = 0;
+            foreach (FailureMessage fm in warnings)
+            {
+                if (fm == null) continue;
+                ordinal++;
+
+                string defId = string.Empty;
+                try { defId = fm.GetFailureDefinitionId()?.Guid.ToString() ?? string.Empty; } catch { }
+
+                string severity = "Warning";
+                try { severity = fm.GetSeverity().ToString(); } catch { }
+
+                string description = string.Empty;
+                try { description = fm.GetDescriptionText() ?? string.Empty; } catch { }
+
+                List<long>? failingIds = null;
+                try
+                {
+                    ICollection<ElementId>? fids = fm.GetFailingElements();
+                    if (fids != null && fids.Count > 0)
+                    {
+                        failingIds = new List<long>(fids.Count);
+                        foreach (ElementId eid in fids)
+                        {
+                            if (eid != null && eid != ElementId.InvalidElementId)
+                                failingIds.Add(eid.ToLongId());
+                        }
+                        if (failingIds.Count == 0) failingIds = null;
+                    }
+                }
+                catch { }
+
+                List<long>? additionalIds = null;
+                try
+                {
+                    ICollection<ElementId>? aids = fm.GetAdditionalElements();
+                    if (aids != null && aids.Count > 0)
+                    {
+                        additionalIds = new List<long>(aids.Count);
+                        foreach (ElementId eid in aids)
+                        {
+                            if (eid != null && eid != ElementId.InvalidElementId)
+                                additionalIds.Add(eid.ToLongId());
+                        }
+                        if (additionalIds.Count == 0) additionalIds = null;
+                    }
+                }
+                catch { }
+
+                var warnRec = new ModelDbDumpRecord
+                {
+                    Kind = "warn",
+                    WarningId = ordinal,
+                    WarningDefinitionId = defId,
+                    WarningSeverity = severity,
+                    WarningDescription = description,
+                    WarningFailingElementIds = failingIds,
+                    WarningAdditionalElementIds = additionalIds
+                };
+                writer.WriteLine(JsonSerializer.Serialize(warnRec, DumpJsonOptions));
+                warningCount++;
+            }
+        }
+
         private static string ComputeScopeHash(
             List<string>? categories,
             bool activeViewOnly,
@@ -2246,7 +2349,8 @@ namespace RevitMCP.Plugin.Commands
             List<string>? linkNames,
             bool includeViews,
             bool includeGeometry,
-            bool includeRelations)
+            bool includeRelations,
+            bool includeWarnings)
         {
             var sb = new StringBuilder();
             sb.Append("cat=");
@@ -2281,6 +2385,7 @@ namespace RevitMCP.Plugin.Commands
             sb.Append(";iv=").Append(includeViews ? "1" : "0");
             sb.Append(";ig=").Append(includeGeometry ? "1" : "0");
             sb.Append(";ir=").Append(includeRelations ? "1" : "0");
+            sb.Append(";iw=").Append(includeWarnings ? "1" : "0");
 
             return ComputeShortSha256(sb.ToString());
         }

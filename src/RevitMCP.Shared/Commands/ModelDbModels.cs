@@ -35,6 +35,9 @@ namespace RevitMCP.Shared.Commands
         [JsonPropertyName("includeRelations")]
         public bool IncludeRelations { get; set; }
 
+        [JsonPropertyName("includeWarnings")]
+        public bool IncludeWarnings { get; set; }
+
         [JsonPropertyName("forceFull")]
         public bool ForceFull { get; set; }
 
@@ -160,6 +163,10 @@ namespace RevitMCP.Shared.Commands
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public int RelationCount { get; set; }
 
+        [JsonPropertyName("warningCount")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int WarningCount { get; set; }
+
         [JsonPropertyName("exportDurationMs")]
         public long ExportDurationMs { get; set; }
 
@@ -192,6 +199,10 @@ namespace RevitMCP.Shared.Commands
         [JsonPropertyName("includeRelations")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool IncludeRelations { get; set; }
+
+        [JsonPropertyName("includeWarnings")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IncludeWarnings { get; set; }
 
         // Stage 4: freshness & delta metadata
         [JsonPropertyName("syncMode")]
@@ -315,6 +326,10 @@ namespace RevitMCP.Shared.Commands
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public int RelationCount { get; set; }
 
+        [JsonPropertyName("warningCount")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int WarningCount { get; set; }
+
         [JsonPropertyName("exportDurationMs")]
         public long ExportDurationMs { get; set; }
 
@@ -353,6 +368,10 @@ namespace RevitMCP.Shared.Commands
         [JsonPropertyName("includeRelations")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool IncludeRelations { get; set; }
+
+        [JsonPropertyName("includeWarnings")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IncludeWarnings { get; set; }
 
         // Stage 4: sync mode & delta stats
         [JsonPropertyName("syncMode")]
@@ -605,6 +624,26 @@ namespace RevitMCP.Shared.Commands
 
         [JsonPropertyName("trmu")]
         public string? ToRoomUniqueId { get; set; }
+
+        // Warnings (doc.GetWarnings())
+        [JsonPropertyName("wid")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int WarningId { get; set; }
+
+        [JsonPropertyName("wdef")]
+        public string? WarningDefinitionId { get; set; }
+
+        [JsonPropertyName("wsev")]
+        public string? WarningSeverity { get; set; }
+
+        [JsonPropertyName("wdesc")]
+        public string? WarningDescription { get; set; }
+
+        [JsonPropertyName("wfail")]
+        public List<long>? WarningFailingElementIds { get; set; }
+
+        [JsonPropertyName("wadd")]
+        public List<long>? WarningAdditionalElementIds { get; set; }
     }
 
     public class QuerySqlRequest

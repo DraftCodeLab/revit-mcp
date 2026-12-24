@@ -61,6 +61,7 @@ SQLite — это **не 3D-движок и не полное зеркало Rev
   * `includeViews`: `views`, `sheets`, `viewports`, `schedule_instances`, `v_sheet_views`.
   * `includeGeometry`: `geometry` (координаты и `BoundingBox` в мм, Internal Origin), `spatial_elements` (`Room`/`Space`/`Area`).
   * `includeRelations`: `element_relations` (хост, вложенное семейство, группа, сборка, `Room`/`FromRoom`/`ToRoom` по стадии создания).
+  * `includeWarnings`: `warnings`, `warning_elements`, `v_warnings` (предупреждения модели из `Document.GetWarnings()`, с привязкой к `elements` и полной перезаписью при дельта-синке).
 * **Проверка актуальности и ленивый дельта-синк (Этап 4):**
   * **Уровень 1 (`syncMode: "up_to_date"`, < 50 мс):** метаданные `doc_version_guid`, `doc_number_of_saves` (`Document.GetDocumentVersion(doc)`, Revit 2019–2027), `doc_is_modified`, `plugin_session_id`, `plugin_change_seq`, `scope_hash`, `units_hash` в `meta`; при совпадении экспорт не запускается (переживает даже перезапуск CLI и переоткрытие неизменённого файла).
   * **Уровень 2 (`syncMode: "delta"`):** легковесный `DocumentChangeTracker` на `DocumentChanged` / `DocumentSynchronizedWithCentral` (< 1 мс в памяти, порог сброса на `full` > 10 000 элементов). При дельта-синке удалённые `element_id` удаляются каскадом, а изменённые/новые элементы обновляются через `UPSERT` по `(link_row_id, unique_id)` с сохранением `row_id` и разрешением FK на неизменённые строки `model.db`.
@@ -231,6 +232,9 @@ WHERE e.is_type = 0 AND e.type_row_id IS NOT NULL;
 -- geometry(element_row_id, loc_kind, loc_x_mm, loc_y_mm, loc_z_mm, end_x_mm, end_y_mm, end_z_mm, rotation_deg, min_x_mm, min_y_mm, min_z_mm, max_x_mm, max_y_mm, max_z_mm)
 -- spatial_elements(element_row_id, kind, number, name, area_m2, volume_m3, is_placed, is_enclosed)
 -- element_relations(element_row_id, host_row_id, super_component_row_id, group_row_id, assembly_row_id, room_row_id, from_room_row_id, to_room_row_id)
+-- warnings(warning_id, definition_id, severity, description, element_count)
+-- warning_elements(warning_id, element_id, element_row_id, role)
+-- v_warnings(warning_id, definition_id, severity, description, element_count, role, element_id, element_row_id, unique_id, category, family_name, type_name, level_name)
 ```
 
 ### 4.2. Буферная база изменений (`staging.db`, Этап 3)

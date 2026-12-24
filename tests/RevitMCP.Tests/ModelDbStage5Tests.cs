@@ -47,7 +47,8 @@ namespace RevitMCP.Tests
             string dumpPath,
             bool includeViews = false,
             bool includeGeometry = false,
-            bool includeRelations = false)
+            bool includeRelations = false,
+            bool includeWarnings = false)
         {
             return new SyncDbPluginResult
             {
@@ -57,11 +58,13 @@ namespace RevitMCP.Tests
                 DocPath = @"C:\Projects\Stage5Model.rvt",
                 RevitVersion = "2025",
                 IsWorkshared = true,
+                WorksharingRole = "local",
                 DumpFilePath = dumpPath,
                 IncludeParams = true,
                 IncludeViews = includeViews,
                 IncludeGeometry = includeGeometry,
                 IncludeRelations = includeRelations,
+                IncludeWarnings = includeWarnings,
                 ExportDurationMs = 15
             };
         }
@@ -329,6 +332,90 @@ namespace RevitMCP.Tests
             {
                 DocKey = "doc-5c",
                 Sql = "SELECT COUNT(*) FROM element_relations;"
+            });
+            Assert.True(afterClean.Success, afterClean.ErrorMessage);
+            Assert.Equal(0L, Convert.ToInt64(afterClean.Rows[0][0]));
+        }
+
+        [Fact]
+        public void ModelWarnings_ImportViewJoinAndResyncClean()
+        {
+            var store = new ModelDbStore(Path.Combine(_tempRoot, "db"));
+
+            string dump = WriteDumpFile(new[]
+            {
+                new ModelDbDumpRecord { Kind = "lvl", UniqueId = "lvl-1", ElementId = 10, Name = "Этаж 01", ElevMm = 0 },
+                new ModelDbDumpRecord { Kind = "el", UniqueId = "wall-1", ElementId = 100, Category = "Стены", CategoryId = -2000011, FamilyName = "Базовая стена", TypeName = "Кирпич 250", LevelUniqueId = "lvl-1" },
+                new ModelDbDumpRecord { Kind = "el", UniqueId = "wall-2", ElementId = 101, Category = "Стены", CategoryId = -2000011, FamilyName = "Базовая стена", TypeName = "Кирпич 250", LevelUniqueId = "lvl-1" },
+                new ModelDbDumpRecord
+                {
+                    Kind = "warn",
+                    WarningId = 1,
+                    WarningDefinitionId = "11111111-2222-3333-4444-555555555555",
+                    WarningSeverity = "Warning",
+                    WarningDescription = "Выделенные стены перекрываются.",
+                    WarningFailingElementIds = new System.Collections.Generic.List<long> { 100, 101 },
+                    WarningAdditionalElementIds = new System.Collections.Generic.List<long> { 999 } // outside synced categories
+                },
+                new ModelDbDumpRecord
+                {
+                    Kind = "warn",
+                    WarningId = 2,
+                    WarningDefinitionId = "11111111-2222-3333-4444-555555555555",
+                    WarningSeverity = "Warning",
+                    WarningDescription = "Выделенные стены перекрываются.",
+                    WarningFailingElementIds = new System.Collections.Generic.List<long> { 100 }
+                }
+            });
+
+            SyncDbResult sync = store.ImportDump(CreatePluginResult("doc-warn", dump, includeWarnings: true));
+            Assert.True(sync.Success, sync.ErrorMessage);
+            Assert.True(sync.IncludeWarnings);
+            Assert.Equal(2, sync.WarningCount);
+            Assert.Equal("local", sync.WorksharingRole);
+
+            // Group by definition_id
+            QuerySqlResult grouped = store.QuerySql(new QuerySqlRequest
+            {
+                DocKey = "doc-warn",
+                Sql = "SELECT definition_id, COUNT(*), SUM(element_count) FROM warnings GROUP BY definition_id;"
+            });
+            Assert.True(grouped.Success, grouped.ErrorMessage);
+            Assert.Equal(1, grouped.RowCount);
+            Assert.Equal("11111111-2222-3333-4444-555555555555", grouped.Rows[0][0]);
+            Assert.Equal(2L, Convert.ToInt64(grouped.Rows[0][1]));
+            Assert.Equal(4L, Convert.ToInt64(grouped.Rows[0][2])); // 3 + 1
+
+            // v_warnings resolves synced elements and keeps out-of-scope element_id with NULL unique_id
+            QuerySqlResult viewRows = store.QuerySql(new QuerySqlRequest
+            {
+                DocKey = "doc-warn",
+                Sql = "SELECT role, element_id, unique_id, category, level_name FROM v_warnings WHERE warning_id = 1 ORDER BY element_id;"
+            });
+            Assert.True(viewRows.Success, viewRows.ErrorMessage);
+            Assert.Equal(3, viewRows.RowCount);
+            Assert.Equal("failing", viewRows.Rows[0][0]);
+            Assert.Equal(100L, Convert.ToInt64(viewRows.Rows[0][1]));
+            Assert.Equal("wall-1", viewRows.Rows[0][2]);
+            Assert.Equal("Стены", viewRows.Rows[0][3]);
+            Assert.Equal("Этаж 01", viewRows.Rows[0][4]);
+            Assert.Equal("additional", viewRows.Rows[2][0]);
+            Assert.Equal(999L, Convert.ToInt64(viewRows.Rows[2][1]));
+            Assert.Null(viewRows.Rows[2][2]);
+
+            // Re-sync without includeWarnings clears warnings cleanly
+            string dumpClean = WriteDumpFile(new[]
+            {
+                new ModelDbDumpRecord { Kind = "el", UniqueId = "wall-1", ElementId = 100, Category = "Стены", CategoryId = -2000011 }
+            });
+            SyncDbResult resync = store.ImportDump(CreatePluginResult("doc-warn", dumpClean));
+            Assert.True(resync.Success, resync.ErrorMessage);
+            Assert.Equal(0, resync.WarningCount);
+
+            QuerySqlResult afterClean = store.QuerySql(new QuerySqlRequest
+            {
+                DocKey = "doc-warn",
+                Sql = "SELECT COUNT(*) FROM warnings;"
             });
             Assert.True(afterClean.Success, afterClean.ErrorMessage);
             Assert.Equal(0L, Convert.ToInt64(afterClean.Rows[0][0]));
