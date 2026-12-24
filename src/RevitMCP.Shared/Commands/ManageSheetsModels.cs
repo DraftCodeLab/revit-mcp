@@ -34,6 +34,18 @@ namespace RevitMCP.Shared.Commands
         /// <summary>Auto-layout mode for 'place_viewport': 'center' or 'next_free'.</summary>
         public string? AutoLayout { get; set; }
 
+        /// <summary>
+        /// Optional usable work area on the sheet in mm (defined by the agent to exclude titleblock stamps/headers).
+        /// When omitted, the full TitleBlockOutlineMm is used with zero hardcoded margins.
+        /// </summary>
+        public UvBoxMm? WorkAreaMm { get; set; }
+
+        /// <summary>Optional batch viewport placements for 'place_viewport' or 'create_sheet' (executed in one transaction).</summary>
+        public List<ViewportPlacementSpec>? Viewports { get; set; }
+
+        /// <summary>Optional batch viewport moves for 'move_viewport' (executed in one transaction).</summary>
+        public List<ViewportMoveSpec>? Moves { get; set; }
+
         /// <summary>Alignment axis for 'align_viewports': 'left' | 'right' | 'top' | 'bottom' | 'center_x' | 'center_y'.</summary>
         public string? AlignMode { get; set; }
 
@@ -75,6 +87,22 @@ namespace RevitMCP.Shared.Commands
         public string? AgentName { get; set; }
     }
 
+    public class ViewportPlacementSpec
+    {
+        public long ViewId { get; set; }
+        public UvPointMm? PositionMm { get; set; }
+        public string? AutoLayout { get; set; }
+        public UvBoxMm? WorkAreaMm { get; set; }
+        public long? ViewportTypeId { get; set; }
+        public string? ViewportTypeName { get; set; }
+    }
+
+    public class ViewportMoveSpec
+    {
+        public long ViewportId { get; set; }
+        public UvPointMm PositionMm { get; set; } = new UvPointMm();
+    }
+
     public class SheetViewportInfo
     {
         public long ViewportId { get; set; }
@@ -82,6 +110,14 @@ namespace RevitMCP.Shared.Commands
         public string? ViewName { get; set; }
         public string? DetailNumber { get; set; }
         public UvPointMm? CenterMm { get; set; }
+        public UvBoxMm? OutlineMm { get; set; }
+    }
+
+    public class SheetScheduleInfo
+    {
+        public long ScheduleInstanceId { get; set; }
+        public long ScheduleId { get; set; }
+        public string? ScheduleName { get; set; }
         public UvBoxMm? OutlineMm { get; set; }
     }
 
@@ -97,7 +133,9 @@ namespace RevitMCP.Shared.Commands
         public long? ViewportId { get; set; }
         public long? ScheduleInstanceId { get; set; }
         public UvBoxMm? TitleBlockOutlineMm { get; set; }
+        public UvBoxMm? CropBoxMm { get; set; }
         public List<SheetViewportInfo>? Viewports { get; set; }
+        public List<SheetScheduleInfo>? Schedules { get; set; }
         public List<long>? AffectedElementIds { get; set; }
         public List<string>? LayoutWarnings { get; set; }
         public string? Message { get; set; }

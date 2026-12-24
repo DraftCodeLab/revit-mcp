@@ -176,6 +176,93 @@ namespace RevitMCP.Shared.Commands
             return (mx + rx * sagitta, my + ry * sagitta);
         }
 
+        /// <summary>
+        /// Computes twice the signed polygon area (shoelace formula) in mm².
+        /// Positive (&gt; 0) means counter-clockwise (CCW), negative (&lt; 0) means clockwise (CW).
+        /// </summary>
+        public static double ComputeSignedArea(IReadOnlyList<ContourVertexMm> vertices)
+        {
+            if (vertices == null || vertices.Count < 3) return 0.0;
+            double area2 = 0.0;
+            int n = vertices.Count;
+            for (int i = 0; i < n; i++)
+            {
+                ContourVertexMm a = vertices[i];
+                ContourVertexMm b = vertices[(i + 1) % n];
+                if (a == null || b == null) continue;
+                area2 += (a.ResolvedX * b.ResolvedY) - (b.ResolvedX * a.ResolvedY);
+            }
+            return area2 * 0.5;
+        }
+
+        /// <summary>
+        /// Ensures a closed 2D contour is oriented clockwise (CW, signedArea &lt;= 0), which Revit's
+        /// RevisionCloud.Create requires so cloud arcs puff outward instead of inward.
+        /// Preserves arc geometry when reversing by transferring -Bulge and MidPoint to the reversed edge.
+        /// </summary>
+        public static List<ContourVertexMm> EnsureClockwise(
+            IReadOnlyList<ContourVertexMm> rawVertices,
+            double minSegmentMm = DefaultMinSegmentMm)
+        {
+            if (rawVertices == null || rawVertices.Count == 0)
+            {
+                return new List<ContourVertexMm>();
+            }
+
+            // Deduplicate consecutive & closing duplicates first so signed area is accurate
+            var cleaned = new List<ContourVertexMm>(rawVertices.Count);
+            for (int i = 0; i < rawVertices.Count; i++)
+            {
+                ContourVertexMm v = rawVertices[i];
+                if (v == null) continue;
+                if (cleaned.Count > 0)
+                {
+                    ContourVertexMm prev = cleaned[cleaned.Count - 1];
+                    if (Distance(prev.ResolvedX, prev.ResolvedY, v.ResolvedX, v.ResolvedY) < minSegmentMm)
+                        continue;
+                }
+                cleaned.Add(v);
+            }
+            while (cleaned.Count > 1 &&
+                   Distance(cleaned[cleaned.Count - 1].ResolvedX, cleaned[cleaned.Count - 1].ResolvedY,
+                            cleaned[0].ResolvedX, cleaned[0].ResolvedY) < minSegmentMm)
+            {
+                cleaned.RemoveAt(cleaned.Count - 1);
+            }
+
+            if (cleaned.Count < 3 || ComputeSignedArea(cleaned) <= 0.0)
+            {
+                return cleaned;
+            }
+
+            // Reverse closed polygon: original edge i -> (i+1)%n had (Bulge_i, MidPoint_i).
+            // In reversed order [v_{n-1}, ..., v_1, v_0], edge k goes from cleaned[idx] -> cleaned[(idx - 1 + n) % n],
+            // which is the reverse of original edge (idx - 1 + n) % n -> idx, so it carries -Bulge and same MidPoint.
+            int n = cleaned.Count;
+            var reversed = new List<ContourVertexMm>(n);
+            for (int k = 0; k < n; k++)
+            {
+                int idx = n - 1 - k;
+                int prevOrigIdx = (idx - 1 + n) % n;
+                ContourVertexMm curr = cleaned[idx];
+                ContourVertexMm origEdgeStart = cleaned[prevOrigIdx];
+
+                reversed.Add(new ContourVertexMm
+                {
+                    X = curr.X,
+                    Y = curr.Y,
+                    U = curr.U,
+                    V = curr.V,
+                    Bulge = -origEdgeStart.Bulge,
+                    MidPoint = origEdgeStart.MidPoint != null
+                        ? new UvPointMm(origEdgeStart.MidPoint.U, origEdgeStart.MidPoint.V)
+                        : null
+                });
+            }
+
+            return reversed;
+        }
+
         private static double Distance(double x0, double y0, double x1, double y1)
         {
             double dx = x1 - x0;

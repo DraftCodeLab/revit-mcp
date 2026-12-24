@@ -9,9 +9,9 @@ using RevitMCP.Shared.Dimensions;
 namespace RevitMCP.Plugin.Commands
 {
     /// <summary>
-    /// Crop-window export shared by the image and DXF exporters: a temporary view
-    /// duplicate gets the crop box, the export runs against the duplicate, and the
-    /// transaction group is rolled back so the document and undo stack stay untouched.
+    /// Crop-window export shared by the image and DXF exporters: applies the crop box
+    /// directly to the source view inside a transaction group, runs the export, and rolls
+    /// the transaction group back so the document, view, and undo stack stay untouched.
     /// </summary>
     internal static class ViewCropExporter
     {
@@ -102,8 +102,9 @@ namespace RevitMCP.Plugin.Commands
         }
 
         /// <summary>
-        /// Duplicates the view inside a transaction group, applies the crop window to the
-        /// duplicate, runs <paramref name="export"/> against it, then rolls the group back.
+        /// Temporarily applies the crop window directly to <paramref name="sourceView"/>
+        /// inside a transaction group, runs <paramref name="export"/> against it, then rolls
+        /// the group back so the view and undo stack remain completely untouched.
         /// </summary>
         public static void ExportCropped(
             Document doc,
@@ -133,27 +134,14 @@ namespace RevitMCP.Plugin.Commands
                 tg.Start();
                 try
                 {
-                    View duplicate;
-                    using (var t = new Transaction(doc, "MCP temporary crop view"))
+                    using (var t = new Transaction(doc, "MCP temporary crop"))
                     {
                         t.Start();
 
-                        ElementId duplicateId;
-                        try
-                        {
-                            // WithDetailing keeps view-specific annotations (dimensions, tags, text).
-                            duplicateId = sourceView.Duplicate(ViewDuplicateOption.WithDetailing);
-                        }
-                        catch (Autodesk.Revit.Exceptions.ApplicationException)
-                        {
-                            duplicateId = sourceView.Duplicate(ViewDuplicateOption.Duplicate);
-                        }
+                        sourceView.CropBoxActive = true;
+                        sourceView.CropBoxVisible = false;
 
-                        duplicate = (View)doc.GetElement(duplicateId);
-                        duplicate.CropBoxActive = true;
-                        duplicate.CropBoxVisible = false;
-
-                        var bb = duplicate.CropBox;
+                        var bb = sourceView.CropBox;
                         Transform inverse = (bb.Transform ?? Transform.Identity).Inverse;
 
                         double minX = double.MaxValue, minY = double.MaxValue;
@@ -170,12 +158,12 @@ namespace RevitMCP.Plugin.Commands
                         // Keep the original depth range (section far clip / 3D section box depth).
                         bb.Min = new XYZ(minX, minY, bb.Min.Z);
                         bb.Max = new XYZ(maxX, maxY, bb.Max.Z);
-                        duplicate.CropBox = bb;
+                        sourceView.CropBox = bb;
 
                         t.Commit();
                     }
 
-                    export(duplicate);
+                    export(sourceView);
                 }
                 finally
                 {

@@ -90,7 +90,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 outerLoop = new
                 {
                     type = "array",
-                    description = "Ordered vertices [{ x, y, bulge?, midPoint?: { u, v } }] in mm for closed outer contour (FilledRegion/MaskingRegion/RevisionCloud). Adjacent vertices are chained directly with zero gap.",
+                    description = "Ordered vertices [{ x, y, bulge?, midPoint?: { u, v } }] in mm for closed outer contour (FilledRegion/MaskingRegion/RevisionCloud). Adjacent vertices are chained directly with zero gap; create_revision_cloud automatically normalizes orientation to CW so arcs puff outward.",
                     items = new { type = "object" }
                 },
                 innerLoops = new
@@ -106,7 +106,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 familyName = new { type = "string", description = "Optional family name for 'place_symbol'." },
                 text = new { type = "string", description = "Text content for 'create_text_note'." },
                 positionMm = new { type = "object", description = "{ u, v } insertion point in mm for 'create_text_note' or 'place_symbol'." },
-                widthMm = new { type = "number", description = "Optional text box width in mm for 'create_text_note'." },
+                widthMm = new { type = "number", description = "Optional text box width in paper-space mm (typically 20-250 mm; omit for auto-width without wrapping)." },
                 horizontalAlignment = new { type = "string", description = "'left' (default), 'center', or 'right'.", @enum = new[] { "left", "center", "right" } },
                 leaders = new { type = "array", items = new { type = "object" }, description = "Optional TextNote leaders: [{ endMm: { u, v }, elbowMm?: { u, v }, side?: 'left'|'right' }]." },
                 rotationDeg = new { type = "number", description = "Rotation angle in degrees for 'place_symbol' (default 0)." },
@@ -132,7 +132,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     {
         public string Name => "manage_sheets";
         public string Description =>
-            "Create and compose Revit sheets and views: create_sheet, place_viewport (with center/next_free auto-layout and overlap checks), place_schedule, move_viewport, align_viewports, duplicate_view (with template), set_crop (explicit or framing elementIds), create_section (section/detail by line & depth in mm), and create_callout.";
+            "Create and compose Revit sheets and views: create_sheet (optionally with batch viewports[]), place_viewport (single or batch viewports[] with workAreaMm and center/next_free auto-layout + overlap checks against viewports and schedules), place_schedule, move_viewport (single or batch moves[] in one transaction), align_viewports, duplicate_view (with optional immediate crop & template), set_crop (explicit or framing elementIds, returns CropBoxMm), create_section (section/detail by line & depth in mm), and create_callout.";
 
         public object InputSchema => new
         {
@@ -161,6 +161,9 @@ namespace RevitMCP.Cli.Mcp.Tools
                 scheduleName = new { type = "string", description = "ViewSchedule name (fuzzy match)." },
                 positionMm = new { type = "object", description = "{ u, v } sheet position in mm." },
                 autoLayout = new { type = "string", description = "'center' or 'next_free' for 'place_viewport' when positionMm is omitted.", @enum = new[] { "center", "next_free" } },
+                workAreaMm = new { type = "object", description = "Optional usable work area on sheet { minU, minV, maxU, maxV } in mm defined by the agent (e.g. excluding titleblock stamps/headers). When omitted, full TitleBlockOutlineMm is used." },
+                viewports = new { type = "array", items = new { type = "object" }, description = "Optional batch viewport placements for 'place_viewport' or 'create_sheet' in one transaction: [{ viewId, positionMm?, autoLayout?, workAreaMm?, viewportTypeId?, viewportTypeName? }]." },
+                moves = new { type = "array", items = new { type = "object" }, description = "Optional batch viewport moves for 'move_viewport' in one transaction: [{ viewportId, positionMm: { u, v } }]." },
                 alignMode = new { type = "string", description = "'left', 'right', 'top', 'bottom', 'center_x', or 'center_y'.", @enum = new[] { "left", "right", "top", "bottom", "center_x", "center_y" } },
                 duplicateOption = new { type = "string", description = "'duplicate', 'with_detailing', or 'as_dependent'.", @enum = new[] { "duplicate", "with_detailing", "as_dependent" } },
                 newViewName = new { type = "string", description = "Name for duplicated/created view." },

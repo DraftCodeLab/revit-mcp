@@ -21,7 +21,7 @@ namespace RevitMCP.Cli.Database
         public const int DefaultQueryLimit = 200;
         public const int MaxQueryLimit = 1000;
         private const int QueryTimeoutSeconds = 15;
-        private const int CurrentSchemaVersion = 4;
+        private const int CurrentSchemaVersion = 5;
 
         private static readonly JsonSerializerOptions DumpJsonOptions = new()
         {
@@ -222,6 +222,14 @@ namespace RevitMCP.Cli.Database
                             ExecuteNonQuery(conn, tx, "DELETE FROM element_relations;");
                             ExecuteNonQuery(conn, tx, "DELETE FROM warning_elements;");
                             ExecuteNonQuery(conn, tx, "DELETE FROM warnings;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM tag_types;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM dimension_types;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM text_note_types;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM filled_region_types;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM annotation_symbol_types;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM title_block_types;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM revisions;");
+                            ExecuteNonQuery(conn, tx, "DELETE FROM view_family_types;");
 
                             var linkUidToRowId = new Dictionary<string, long>(StringComparer.Ordinal);
                             var levelKeyToRowId = new Dictionary<(long LinkRowId, string UniqueId), long>();
@@ -234,6 +242,7 @@ namespace RevitMCP.Cli.Database
                             var deferredScheduleInstances = new List<(long ElementRowId, long LinkRowId, ModelDbDumpRecord Rec)>();
                             var deferredRelations = new List<(long ElementRowId, long LinkRowId, ModelDbDumpRecord Rec)>();
                             var deferredWarnings = new List<ModelDbDumpRecord>();
+                            var deferredAnnotationCatalog = new List<ModelDbDumpRecord>();
 
                             using var upsertLinkCmd = conn.CreateCommand();
                             upsertLinkCmd.Transaction = tx;
@@ -381,12 +390,15 @@ namespace RevitMCP.Cli.Database
                             using var upsertSheetCmd = conn.CreateCommand();
                             upsertSheetCmd.Transaction = tx;
                             upsertSheetCmd.CommandText = @"
-                                INSERT OR REPLACE INTO sheets (element_row_id, sheet_number, sheet_name, is_placeholder)
-                                VALUES ($erid, $snum, $snam, $ph);";
+                                INSERT OR REPLACE INTO sheets (element_row_id, sheet_number, sheet_name, is_placeholder, title_block_type_id, width_mm, height_mm)
+                                VALUES ($erid, $snum, $snam, $ph, $tbtid, $shw, $shh);";
                             var pShErid = upsertSheetCmd.Parameters.Add("$erid", SqliteType.Integer);
                             var pShNum = upsertSheetCmd.Parameters.Add("$snum", SqliteType.Text);
                             var pShNam = upsertSheetCmd.Parameters.Add("$snam", SqliteType.Text);
                             var pShPh = upsertSheetCmd.Parameters.Add("$ph", SqliteType.Integer);
+                            var pShTbTid = upsertSheetCmd.Parameters.Add("$tbtid", SqliteType.Integer);
+                            var pShW = upsertSheetCmd.Parameters.Add("$shw", SqliteType.Real);
+                            var pShH = upsertSheetCmd.Parameters.Add("$shh", SqliteType.Real);
                             upsertSheetCmd.Prepare();
 
                             using var upsertGeoCmd = conn.CreateCommand();
@@ -652,6 +664,9 @@ namespace RevitMCP.Cli.Database
                                         pShNum.Value = rec.SheetNumber ?? string.Empty;
                                         pShNam.Value = rec.SheetName ?? rec.Name ?? string.Empty;
                                         pShPh.Value = rec.IsPlaceholder ? 1 : 0;
+                                        pShTbTid.Value = (object?)rec.TitleBlockTypeId ?? DBNull.Value;
+                                        pShW.Value = (object?)rec.SheetWidthMm ?? DBNull.Value;
+                                        pShH.Value = (object?)rec.SheetHeightMm ?? DBNull.Value;
                                         upsertSheetCmd.ExecuteNonQuery();
                                         importedSheets++;
                                         break;
@@ -725,6 +740,19 @@ namespace RevitMCP.Cli.Database
                                     case "warn":
                                     {
                                         deferredWarnings.Add(rec);
+                                        break;
+                                    }
+
+                                    case "at_tag":
+                                    case "at_dim":
+                                    case "at_txt":
+                                    case "at_fr":
+                                    case "at_sym":
+                                    case "at_tb":
+                                    case "at_rev":
+                                    case "at_vft":
+                                    {
+                                        deferredAnnotationCatalog.Add(rec);
                                         break;
                                     }
                                 }
@@ -871,6 +899,12 @@ namespace RevitMCP.Cli.Database
                             if (deferredWarnings.Count > 0)
                             {
                                 importedWarnings = InsertWarnings(conn, tx, deferredWarnings);
+                            }
+
+                            // Annotation & documentation catalog tables
+                            if (deferredAnnotationCatalog.Count > 0)
+                            {
+                                ReplaceAnnotationCatalog(conn, tx, deferredAnnotationCatalog, clearExisting: false);
                             }
 
                             // Resolve any out-of-order type/level links (e.g., synthetic dumps in tests)
@@ -1384,6 +1418,14 @@ namespace RevitMCP.Cli.Database
                     DROP VIEW IF EXISTS v_types;
                     DROP TABLE IF EXISTS warning_elements;
                     DROP TABLE IF EXISTS warnings;
+                    DROP TABLE IF EXISTS tag_types;
+                    DROP TABLE IF EXISTS dimension_types;
+                    DROP TABLE IF EXISTS text_note_types;
+                    DROP TABLE IF EXISTS filled_region_types;
+                    DROP TABLE IF EXISTS annotation_symbol_types;
+                    DROP TABLE IF EXISTS title_block_types;
+                    DROP TABLE IF EXISTS revisions;
+                    DROP TABLE IF EXISTS view_family_types;
                     DROP TABLE IF EXISTS schedule_instances;
                     DROP TABLE IF EXISTS viewports;
                     DROP TABLE IF EXISTS sheets;
@@ -1551,10 +1593,13 @@ namespace RevitMCP.Cli.Database
                 CREATE INDEX IF NOT EXISTS idx_views_template ON views(template_row_id);
 
                 CREATE TABLE IF NOT EXISTS sheets (
-                    element_row_id INTEGER PRIMARY KEY REFERENCES elements(row_id) ON DELETE CASCADE,
-                    sheet_number   TEXT NOT NULL,
-                    sheet_name     TEXT NOT NULL,
-                    is_placeholder INTEGER NOT NULL DEFAULT 0
+                    element_row_id      INTEGER PRIMARY KEY REFERENCES elements(row_id) ON DELETE CASCADE,
+                    sheet_number        TEXT NOT NULL,
+                    sheet_name          TEXT NOT NULL,
+                    is_placeholder      INTEGER NOT NULL DEFAULT 0,
+                    title_block_type_id INTEGER,
+                    width_mm            REAL,
+                    height_mm           REAL
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_sheets_number ON sheets(sheet_number);
@@ -1703,11 +1748,277 @@ namespace RevitMCP.Cli.Database
                 LEFT JOIN warning_elements we ON we.warning_id = w.warning_id
                 LEFT JOIN elements e ON e.row_id = we.element_row_id
                 LEFT JOIN levels l ON l.row_id = e.level_row_id;
+
+                -- Annotation & documentation catalog types (Schema v5)
+                CREATE TABLE IF NOT EXISTS tag_types (
+                    type_id           INTEGER PRIMARY KEY,
+                    family_name       TEXT NOT NULL,
+                    type_name         TEXT NOT NULL,
+                    category          TEXT NOT NULL,
+                    built_in_category TEXT,
+                    is_active         INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_tag_types_bic ON tag_types(built_in_category);
+                CREATE INDEX IF NOT EXISTS idx_tag_types_cat ON tag_types(category);
+
+                CREATE TABLE IF NOT EXISTS dimension_types (
+                    type_id     INTEGER PRIMARY KEY,
+                    family_name TEXT NOT NULL,
+                    type_name   TEXT NOT NULL,
+                    style_type  TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_dim_types_style ON dimension_types(style_type);
+
+                CREATE TABLE IF NOT EXISTS text_note_types (
+                    type_id      INTEGER PRIMARY KEY,
+                    type_name    TEXT NOT NULL,
+                    text_size_mm REAL,
+                    font_name    TEXT,
+                    is_bold      INTEGER NOT NULL DEFAULT 0,
+                    is_italic    INTEGER NOT NULL DEFAULT 0,
+                    background   TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS filled_region_types (
+                    type_id         INTEGER PRIMARY KEY,
+                    type_name       TEXT NOT NULL,
+                    is_masking      INTEGER NOT NULL DEFAULT 0,
+                    fg_pattern_name TEXT,
+                    fg_color_rgb    TEXT,
+                    bg_pattern_name TEXT,
+                    bg_color_rgb    TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS annotation_symbol_types (
+                    type_id           INTEGER PRIMARY KEY,
+                    family_name       TEXT NOT NULL,
+                    type_name         TEXT NOT NULL,
+                    category          TEXT NOT NULL,
+                    built_in_category TEXT,
+                    is_active         INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_ann_sym_bic ON annotation_symbol_types(built_in_category);
+
+                CREATE TABLE IF NOT EXISTS title_block_types (
+                    type_id     INTEGER PRIMARY KEY,
+                    family_name TEXT NOT NULL,
+                    type_name   TEXT NOT NULL,
+                    is_active   INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS revisions (
+                    revision_id     INTEGER PRIMARY KEY,
+                    sequence_number INTEGER NOT NULL,
+                    revision_number TEXT NOT NULL,
+                    description     TEXT NOT NULL,
+                    revision_date   TEXT NOT NULL,
+                    issued          INTEGER NOT NULL DEFAULT 0,
+                    issued_to       TEXT NOT NULL,
+                    issued_by       TEXT NOT NULL,
+                    visibility      TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS view_family_types (
+                    type_id     INTEGER PRIMARY KEY,
+                    family_name TEXT NOT NULL,
+                    type_name   TEXT NOT NULL,
+                    view_family TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_vft_family ON view_family_types(view_family);
             ");
 
             if (schemaVersion != CurrentSchemaVersion)
             {
                 ExecuteNonQuery(conn, null, $"PRAGMA user_version = {CurrentSchemaVersion};");
+            }
+        }
+
+        private static void ReplaceAnnotationCatalog(
+            SqliteConnection conn,
+            SqliteTransaction tx,
+            List<ModelDbDumpRecord> records,
+            bool clearExisting)
+        {
+            if (clearExisting)
+            {
+                ExecuteNonQuery(conn, tx, @"
+                    DELETE FROM tag_types;
+                    DELETE FROM dimension_types;
+                    DELETE FROM text_note_types;
+                    DELETE FROM filled_region_types;
+                    DELETE FROM annotation_symbol_types;
+                    DELETE FROM title_block_types;
+                    DELETE FROM revisions;
+                    DELETE FROM view_family_types;
+                ");
+            }
+
+            using var insTag = conn.CreateCommand();
+            insTag.Transaction = tx;
+            insTag.CommandText = "INSERT OR REPLACE INTO tag_types (type_id, family_name, type_name, category, built_in_category, is_active) VALUES ($id, $fam, $tn, $cat, $bic, $act);";
+            var pTagId = insTag.Parameters.Add("$id", SqliteType.Integer);
+            var pTagFam = insTag.Parameters.Add("$fam", SqliteType.Text);
+            var pTagTn = insTag.Parameters.Add("$tn", SqliteType.Text);
+            var pTagCat = insTag.Parameters.Add("$cat", SqliteType.Text);
+            var pTagBic = insTag.Parameters.Add("$bic", SqliteType.Text);
+            var pTagAct = insTag.Parameters.Add("$act", SqliteType.Integer);
+            insTag.Prepare();
+
+            using var insDim = conn.CreateCommand();
+            insDim.Transaction = tx;
+            insDim.CommandText = "INSERT OR REPLACE INTO dimension_types (type_id, family_name, type_name, style_type) VALUES ($id, $fam, $tn, $sty);";
+            var pDimId = insDim.Parameters.Add("$id", SqliteType.Integer);
+            var pDimFam = insDim.Parameters.Add("$fam", SqliteType.Text);
+            var pDimTn = insDim.Parameters.Add("$tn", SqliteType.Text);
+            var pDimSty = insDim.Parameters.Add("$sty", SqliteType.Text);
+            insDim.Prepare();
+
+            using var insTxt = conn.CreateCommand();
+            insTxt.Transaction = tx;
+            insTxt.CommandText = "INSERT OR REPLACE INTO text_note_types (type_id, type_name, text_size_mm, font_name, is_bold, is_italic, background) VALUES ($id, $tn, $sz, $fnt, $bld, $itl, $bg);";
+            var pTxtId = insTxt.Parameters.Add("$id", SqliteType.Integer);
+            var pTxtTn = insTxt.Parameters.Add("$tn", SqliteType.Text);
+            var pTxtSz = insTxt.Parameters.Add("$sz", SqliteType.Real);
+            var pTxtFnt = insTxt.Parameters.Add("$fnt", SqliteType.Text);
+            var pTxtBld = insTxt.Parameters.Add("$bld", SqliteType.Integer);
+            var pTxtItl = insTxt.Parameters.Add("$itl", SqliteType.Integer);
+            var pTxtBg = insTxt.Parameters.Add("$bg", SqliteType.Text);
+            insTxt.Prepare();
+
+            using var insFr = conn.CreateCommand();
+            insFr.Transaction = tx;
+            insFr.CommandText = "INSERT OR REPLACE INTO filled_region_types (type_id, type_name, is_masking, fg_pattern_name, fg_color_rgb, bg_pattern_name, bg_color_rgb) VALUES ($id, $tn, $msk, $fgp, $fgc, $bgp, $bgc);";
+            var pFrId = insFr.Parameters.Add("$id", SqliteType.Integer);
+            var pFrTn = insFr.Parameters.Add("$tn", SqliteType.Text);
+            var pFrMsk = insFr.Parameters.Add("$msk", SqliteType.Integer);
+            var pFrFgp = insFr.Parameters.Add("$fgp", SqliteType.Text);
+            var pFrFgc = insFr.Parameters.Add("$fgc", SqliteType.Text);
+            var pFrBgp = insFr.Parameters.Add("$bgp", SqliteType.Text);
+            var pFrBgc = insFr.Parameters.Add("$bgc", SqliteType.Text);
+            insFr.Prepare();
+
+            using var insSym = conn.CreateCommand();
+            insSym.Transaction = tx;
+            insSym.CommandText = "INSERT OR REPLACE INTO annotation_symbol_types (type_id, family_name, type_name, category, built_in_category, is_active) VALUES ($id, $fam, $tn, $cat, $bic, $act);";
+            var pSymId = insSym.Parameters.Add("$id", SqliteType.Integer);
+            var pSymFam = insSym.Parameters.Add("$fam", SqliteType.Text);
+            var pSymTn = insSym.Parameters.Add("$tn", SqliteType.Text);
+            var pSymCat = insSym.Parameters.Add("$cat", SqliteType.Text);
+            var pSymBic = insSym.Parameters.Add("$bic", SqliteType.Text);
+            var pSymAct = insSym.Parameters.Add("$act", SqliteType.Integer);
+            insSym.Prepare();
+
+            using var insTb = conn.CreateCommand();
+            insTb.Transaction = tx;
+            insTb.CommandText = "INSERT OR REPLACE INTO title_block_types (type_id, family_name, type_name, is_active) VALUES ($id, $fam, $tn, $act);";
+            var pTbId = insTb.Parameters.Add("$id", SqliteType.Integer);
+            var pTbFam = insTb.Parameters.Add("$fam", SqliteType.Text);
+            var pTbTn = insTb.Parameters.Add("$tn", SqliteType.Text);
+            var pTbAct = insTb.Parameters.Add("$act", SqliteType.Integer);
+            insTb.Prepare();
+
+            using var insRev = conn.CreateCommand();
+            insRev.Transaction = tx;
+            insRev.CommandText = "INSERT OR REPLACE INTO revisions (revision_id, sequence_number, revision_number, description, revision_date, issued, issued_to, issued_by, visibility) VALUES ($id, $seq, $num, $desc, $dt, $iss, $ito, $iby, $vis);";
+            var pRevId = insRev.Parameters.Add("$id", SqliteType.Integer);
+            var pRevSeq = insRev.Parameters.Add("$seq", SqliteType.Integer);
+            var pRevNum = insRev.Parameters.Add("$num", SqliteType.Text);
+            var pRevDesc = insRev.Parameters.Add("$desc", SqliteType.Text);
+            var pRevDt = insRev.Parameters.Add("$dt", SqliteType.Text);
+            var pRevIss = insRev.Parameters.Add("$iss", SqliteType.Integer);
+            var pRevIto = insRev.Parameters.Add("$ito", SqliteType.Text);
+            var pRevIby = insRev.Parameters.Add("$iby", SqliteType.Text);
+            var pRevVis = insRev.Parameters.Add("$vis", SqliteType.Text);
+            insRev.Prepare();
+
+            using var insVft = conn.CreateCommand();
+            insVft.Transaction = tx;
+            insVft.CommandText = "INSERT OR REPLACE INTO view_family_types (type_id, family_name, type_name, view_family) VALUES ($id, $fam, $tn, $vf);";
+            var pVftId = insVft.Parameters.Add("$id", SqliteType.Integer);
+            var pVftFam = insVft.Parameters.Add("$fam", SqliteType.Text);
+            var pVftTn = insVft.Parameters.Add("$tn", SqliteType.Text);
+            var pVftVf = insVft.Parameters.Add("$vf", SqliteType.Text);
+            insVft.Prepare();
+
+            foreach (ModelDbDumpRecord rec in records)
+            {
+                if (!rec.ElementId.HasValue) continue;
+                long id = rec.ElementId.Value;
+
+                switch (rec.Kind)
+                {
+                    case "at_tag":
+                        pTagId.Value = id;
+                        pTagFam.Value = rec.FamilyName ?? string.Empty;
+                        pTagTn.Value = rec.TypeName ?? string.Empty;
+                        pTagCat.Value = rec.Category ?? string.Empty;
+                        pTagBic.Value = (object?)rec.BuiltInCategoryName ?? DBNull.Value;
+                        pTagAct.Value = rec.IsActive ? 1 : 0;
+                        insTag.ExecuteNonQuery();
+                        break;
+                    case "at_dim":
+                        pDimId.Value = id;
+                        pDimFam.Value = rec.FamilyName ?? string.Empty;
+                        pDimTn.Value = rec.TypeName ?? string.Empty;
+                        pDimSty.Value = rec.StyleType ?? string.Empty;
+                        insDim.ExecuteNonQuery();
+                        break;
+                    case "at_txt":
+                        pTxtId.Value = id;
+                        pTxtTn.Value = rec.TypeName ?? string.Empty;
+                        pTxtSz.Value = (object?)rec.TextSizeMm ?? DBNull.Value;
+                        pTxtFnt.Value = (object?)rec.FontName ?? DBNull.Value;
+                        pTxtBld.Value = rec.IsBold ? 1 : 0;
+                        pTxtItl.Value = rec.IsItalic ? 1 : 0;
+                        pTxtBg.Value = (object?)rec.Background ?? DBNull.Value;
+                        insTxt.ExecuteNonQuery();
+                        break;
+                    case "at_fr":
+                        pFrId.Value = id;
+                        pFrTn.Value = rec.TypeName ?? string.Empty;
+                        pFrMsk.Value = rec.IsMasking ? 1 : 0;
+                        pFrFgp.Value = (object?)rec.FgPatternName ?? DBNull.Value;
+                        pFrFgc.Value = (object?)rec.FgColorRgb ?? DBNull.Value;
+                        pFrBgp.Value = (object?)rec.BgPatternName ?? DBNull.Value;
+                        pFrBgc.Value = (object?)rec.BgColorRgb ?? DBNull.Value;
+                        insFr.ExecuteNonQuery();
+                        break;
+                    case "at_sym":
+                        pSymId.Value = id;
+                        pSymFam.Value = rec.FamilyName ?? string.Empty;
+                        pSymTn.Value = rec.TypeName ?? string.Empty;
+                        pSymCat.Value = rec.Category ?? string.Empty;
+                        pSymBic.Value = (object?)rec.BuiltInCategoryName ?? DBNull.Value;
+                        pSymAct.Value = rec.IsActive ? 1 : 0;
+                        insSym.ExecuteNonQuery();
+                        break;
+                    case "at_tb":
+                        pTbId.Value = id;
+                        pTbFam.Value = rec.FamilyName ?? string.Empty;
+                        pTbTn.Value = rec.TypeName ?? string.Empty;
+                        pTbAct.Value = rec.IsActive ? 1 : 0;
+                        insTb.ExecuteNonQuery();
+                        break;
+                    case "at_rev":
+                        pRevId.Value = id;
+                        pRevSeq.Value = rec.RevisionSequence;
+                        pRevNum.Value = rec.RevisionNumber ?? string.Empty;
+                        pRevDesc.Value = rec.RevisionDescription ?? string.Empty;
+                        pRevDt.Value = rec.RevisionDate ?? string.Empty;
+                        pRevIss.Value = rec.RevisionIssued ? 1 : 0;
+                        pRevIto.Value = rec.RevisionIssuedTo ?? string.Empty;
+                        pRevIby.Value = rec.RevisionIssuedBy ?? string.Empty;
+                        pRevVis.Value = rec.RevisionVisibility ?? string.Empty;
+                        insRev.ExecuteNonQuery();
+                        break;
+                    case "at_vft":
+                        pVftId.Value = id;
+                        pVftFam.Value = rec.FamilyName ?? string.Empty;
+                        pVftTn.Value = rec.TypeName ?? string.Empty;
+                        pVftVf.Value = rec.ViewFamilyName ?? string.Empty;
+                        insVft.ExecuteNonQuery();
+                        break;
+                }
             }
         }
 

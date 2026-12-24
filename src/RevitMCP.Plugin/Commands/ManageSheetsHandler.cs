@@ -118,7 +118,9 @@ namespace RevitMCP.Plugin.Commands
                 "Create sheet");
 
             var warnings = new List<WarningRecord>();
+            var affected = new List<long>();
             ViewSheet created;
+            string? batchErr = null;
 
             using (var tx = new Transaction(doc, txName))
             {
@@ -138,15 +140,34 @@ namespace RevitMCP.Plugin.Commands
                     created.Name = request.SheetName!.Trim();
                 }
 
+                affected.Add(created.Id.ToLongId());
+
+                if (request.Viewports != null && request.Viewports.Count > 0)
+                {
+                    doc.Regenerate();
+                    List<long> placedIds = PlaceViewportsInOpenTransaction(doc, created, request.Viewports, request.WorkAreaMm, request.AutoLayout, out batchErr);
+                    if (batchErr != null)
+                    {
+                        tx.RollBack();
+                        result.Success = false;
+                        result.ErrorMessage = batchErr;
+                        return;
+                    }
+                    affected.AddRange(placedIds);
+                    if (placedIds.Count > 0) result.ViewportId = placedIds[placedIds.Count - 1];
+                }
+
                 tx.Commit();
                 warnings.AddRange(failureHandler.CapturedWarnings);
             }
 
             PopulateSheetInfo(doc, created, result);
-            result.AffectedElementIds = new List<long> { created.Id.ToLongId() };
+            result.AffectedElementIds = affected;
             result.Warnings = warnings.Count > 0 ? warnings : null;
             result.Success = true;
-            result.Message = $"Created sheet '{created.SheetNumber} - {created.Name}' (ID {created.Id.ToLongId()}).";
+            result.Message = request.Viewports != null && request.Viewports.Count > 0
+                ? $"Created sheet '{created.SheetNumber} - {created.Name}' (ID {created.Id.ToLongId()}) and placed {request.Viewports.Count} viewport(s)."
+                : $"Created sheet '{created.SheetNumber} - {created.Name}' (ID {created.Id.ToLongId()}).";
         }
 
         private static void ExecutePlaceViewport(Document doc, ManageSheetsRequest request, ManageSheetsResult result)
@@ -159,49 +180,41 @@ namespace RevitMCP.Plugin.Commands
                 return;
             }
 
-            if (!request.ViewId.HasValue || request.ViewId.Value <= 0)
+            List<ViewportPlacementSpec> specs;
+            if (request.Viewports != null && request.Viewports.Count > 0)
             {
-                result.Success = false;
-                result.ErrorMessage = "viewId is required for action 'place_viewport'.";
-                return;
-            }
-
-            if (doc.GetElement(ElementIdExtensions.FromLongId(request.ViewId.Value)) is not View view)
-            {
-                result.Success = false;
-                result.ErrorMessage = $"View {request.ViewId.Value} not found.";
-                return;
-            }
-
-            if (!Viewport.CanAddViewToSheet(doc, sheet.Id, view.Id))
-            {
-                result.Success = false;
-                result.ErrorMessage = $"View '{view.Name}' (ID {view.Id.ToLongId()}) cannot be added to sheet '{sheet.SheetNumber}' (it may already be placed on another sheet or is a template/schedule).";
-                return;
-            }
-
-            UvBoxMm? tbBox = GetTitleBlockOutlineMm(doc, sheet);
-            List<SheetViewportInfo> existingVps = CollectSheetViewports(doc, sheet);
-
-            XYZ placePt;
-            if (request.PositionMm != null)
-            {
-                placePt = new XYZ(request.PositionMm.U * MmToFeet, request.PositionMm.V * MmToFeet, 0);
+                specs = request.Viewports;
             }
             else
             {
-                placePt = ComputeAutoViewportCenter(tbBox, existingVps, request.AutoLayout);
-            }
+                if (!request.ViewId.HasValue || request.ViewId.Value <= 0)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = "viewId (or viewports[]) is required for action 'place_viewport'.";
+                    return;
+                }
 
-            ElementType? vpType = ResolveViewportType(doc, request.ViewportTypeId, request.ViewportTypeName);
+                specs = new List<ViewportPlacementSpec>
+                {
+                    new ViewportPlacementSpec
+                    {
+                        ViewId = request.ViewId.Value,
+                        PositionMm = request.PositionMm,
+                        AutoLayout = request.AutoLayout,
+                        WorkAreaMm = request.WorkAreaMm,
+                        ViewportTypeId = request.ViewportTypeId,
+                        ViewportTypeName = request.ViewportTypeName
+                    }
+                };
+            }
 
             string txName = HumanFriendlyNaming.ResolveTransactionName(
                 request.TransactionName,
                 request.ActionSummary,
-                "Place viewport on sheet");
+                specs.Count > 1 ? "Place viewports on sheet" : "Place viewport on sheet");
 
             var warnings = new List<WarningRecord>();
-            Viewport vp;
+            List<long> placedIds;
 
             using (var tx = new Transaction(doc, txName))
             {
@@ -211,19 +224,13 @@ namespace RevitMCP.Plugin.Commands
                 fho.SetFailuresPreprocessor(failureHandler);
                 tx.SetFailureHandlingOptions(fho);
 
-                vp = Viewport.Create(doc, sheet.Id, view.Id, placePt);
-                if (vpType != null && vp.GetTypeId() != vpType.Id)
+                placedIds = PlaceViewportsInOpenTransaction(doc, sheet, specs, request.WorkAreaMm, request.AutoLayout, out string? err);
+                if (err != null)
                 {
-                    try { vp.ChangeTypeId(vpType.Id); } catch { }
-                }
-
-                // If autoLayout='next_free' and newly created viewport overlaps existing ones, nudge it cleanly
-                if (request.PositionMm == null &&
-                    string.Equals(request.AutoLayout?.Trim(), "next_free", StringComparison.OrdinalIgnoreCase) &&
-                    existingVps.Count > 0)
-                {
-                    doc.Regenerate();
-                    TryNudgeViewportToFreeSpace(vp, tbBox, existingVps);
+                    tx.RollBack();
+                    result.Success = false;
+                    result.ErrorMessage = err;
+                    return;
                 }
 
                 tx.Commit();
@@ -231,13 +238,111 @@ namespace RevitMCP.Plugin.Commands
             }
 
             PopulateSheetInfo(doc, sheet, result);
-            result.ViewportId = vp.Id.ToLongId();
-            result.ViewId = view.Id.ToLongId();
-            result.ViewName = view.Name;
-            result.AffectedElementIds = new List<long> { vp.Id.ToLongId() };
+            if (placedIds.Count > 0)
+            {
+                result.ViewportId = placedIds[placedIds.Count - 1];
+            }
+            if (specs.Count == 1)
+            {
+                View? v = doc.GetElement(ElementIdExtensions.FromLongId(specs[0].ViewId)) as View;
+                result.ViewId = specs[0].ViewId;
+                result.ViewName = v?.Name;
+                result.Message = $"Placed view '{v?.Name}' on sheet '{sheet.SheetNumber}' as viewport {result.ViewportId}.";
+            }
+            else
+            {
+                result.Message = $"Placed {placedIds.Count} viewport(s) on sheet '{sheet.SheetNumber}'.";
+            }
+            result.AffectedElementIds = placedIds;
             result.Warnings = warnings.Count > 0 ? warnings : null;
             result.Success = true;
-            result.Message = $"Placed view '{view.Name}' on sheet '{sheet.SheetNumber}' as viewport {vp.Id.ToLongId()}.";
+        }
+
+        private static List<long> PlaceViewportsInOpenTransaction(
+            Document doc,
+            ViewSheet sheet,
+            List<ViewportPlacementSpec> specs,
+            UvBoxMm? defaultWorkArea,
+            string? defaultAutoLayout,
+            out string? error)
+        {
+            error = null;
+            var placedIds = new List<long>(specs.Count);
+            UvBoxMm? tbBox = GetTitleBlockOutlineMm(doc, sheet);
+
+            // Track occupied boxes (existing viewports + existing schedules + newly placed viewports in this batch)
+            var occupied = new List<UvBoxMm>();
+            foreach (var vp in CollectSheetViewports(doc, sheet))
+            {
+                if (vp.OutlineMm != null) occupied.Add(vp.OutlineMm);
+            }
+            foreach (var sch in CollectSheetSchedules(doc, sheet))
+            {
+                if (sch.OutlineMm != null) occupied.Add(sch.OutlineMm);
+            }
+
+            foreach (ViewportPlacementSpec spec in specs)
+            {
+                if (spec == null || spec.ViewId <= 0)
+                {
+                    error = "Each viewport placement spec must specify a positive viewId.";
+                    return placedIds;
+                }
+
+                if (doc.GetElement(ElementIdExtensions.FromLongId(spec.ViewId)) is not View view)
+                {
+                    error = $"View {spec.ViewId} not found.";
+                    return placedIds;
+                }
+
+                if (!Viewport.CanAddViewToSheet(doc, sheet.Id, view.Id))
+                {
+                    error = $"View '{view.Name}' (ID {view.Id.ToLongId()}) cannot be added to sheet '{sheet.SheetNumber}' (it may already be placed on another sheet or is a template/schedule).";
+                    return placedIds;
+                }
+
+                UvBoxMm workArea = spec.WorkAreaMm
+                    ?? defaultWorkArea
+                    ?? tbBox
+                    ?? new UvBoxMm { MinU = 0, MinV = 0, MaxU = 420, MaxV = 297 };
+
+                XYZ initialPt = spec.PositionMm != null
+                    ? new XYZ(spec.PositionMm.U * MmToFeet, spec.PositionMm.V * MmToFeet, 0)
+                    : new XYZ(((workArea.MinU + workArea.MaxU) * 0.5) * MmToFeet,
+                              ((workArea.MinV + workArea.MaxV) * 0.5) * MmToFeet, 0);
+
+                Viewport vp = Viewport.Create(doc, sheet.Id, view.Id, initialPt);
+                ElementType? vpType = ResolveViewportType(doc, spec.ViewportTypeId, spec.ViewportTypeName);
+                if (vpType != null && vp.GetTypeId() != vpType.Id)
+                {
+                    try { vp.ChangeTypeId(vpType.Id); } catch { }
+                }
+
+                doc.Regenerate();
+                Outline o = vp.GetBoxOutline();
+                double wMm = (o.MaximumPoint.X - o.MinimumPoint.X) * FeetToMm;
+                double hMm = (o.MaximumPoint.Y - o.MinimumPoint.Y) * FeetToMm;
+
+                if (spec.PositionMm == null)
+                {
+                    string? mode = !string.IsNullOrWhiteSpace(spec.AutoLayout) ? spec.AutoLayout : defaultAutoLayout;
+                    UvPointMm centerMm = SheetLayoutMath.FindViewportCenter(workArea, occupied, wMm, hMm, mode);
+                    vp.SetBoxCenter(new XYZ(centerMm.U * MmToFeet, centerMm.V * MmToFeet, 0));
+                    doc.Regenerate();
+                    o = vp.GetBoxOutline();
+                }
+
+                occupied.Add(new UvBoxMm
+                {
+                    MinU = Math.Round(o.MinimumPoint.X * FeetToMm, 1),
+                    MinV = Math.Round(o.MinimumPoint.Y * FeetToMm, 1),
+                    MaxU = Math.Round(o.MaximumPoint.X * FeetToMm, 1),
+                    MaxV = Math.Round(o.MaximumPoint.Y * FeetToMm, 1)
+                });
+                placedIds.Add(vp.Id.ToLongId());
+            }
+
+            return placedIds;
         }
 
         private static void ExecutePlaceSchedule(Document doc, ManageSheetsRequest request, ManageSheetsResult result)
@@ -301,30 +406,54 @@ namespace RevitMCP.Plugin.Commands
 
         private static void ExecuteMoveViewport(Document doc, ManageSheetsRequest request, ManageSheetsResult result)
         {
-            if (!request.ViewportId.HasValue || request.ViewportId.Value <= 0)
+            List<ViewportMoveSpec> moves;
+            if (request.Moves != null && request.Moves.Count > 0)
             {
-                result.Success = false;
-                result.ErrorMessage = "viewportId is required for action 'move_viewport'.";
-                return;
+                moves = request.Moves;
             }
-            if (request.PositionMm == null)
+            else
             {
-                result.Success = false;
-                result.ErrorMessage = "positionMm is required for action 'move_viewport'.";
-                return;
+                if (!request.ViewportId.HasValue || request.ViewportId.Value <= 0)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = "viewportId (or moves[]) is required for action 'move_viewport'.";
+                    return;
+                }
+                if (request.PositionMm == null)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = "positionMm (or moves[]) is required for action 'move_viewport'.";
+                    return;
+                }
+
+                moves = new List<ViewportMoveSpec>
+                {
+                    new ViewportMoveSpec { ViewportId = request.ViewportId.Value, PositionMm = request.PositionMm }
+                };
             }
 
-            if (doc.GetElement(ElementIdExtensions.FromLongId(request.ViewportId.Value)) is not Viewport vp)
+            var resolved = new List<(Viewport Vp, UvPointMm Pos)>(moves.Count);
+            foreach (ViewportMoveSpec m in moves)
             {
-                result.Success = false;
-                result.ErrorMessage = $"Viewport {request.ViewportId.Value} not found.";
-                return;
+                if (m == null || m.ViewportId <= 0 || m.PositionMm == null)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = "Each move item requires viewportId and positionMm.";
+                    return;
+                }
+                if (doc.GetElement(ElementIdExtensions.FromLongId(m.ViewportId)) is not Viewport vp)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = $"Viewport {m.ViewportId} not found.";
+                    return;
+                }
+                resolved.Add((vp, m.PositionMm));
             }
 
             string txName = HumanFriendlyNaming.ResolveTransactionName(
                 request.TransactionName,
                 request.ActionSummary,
-                "Move viewport");
+                resolved.Count > 1 ? "Move viewports" : "Move viewport");
 
             var warnings = new List<WarningRecord>();
             using (var tx = new Transaction(doc, txName))
@@ -335,21 +464,26 @@ namespace RevitMCP.Plugin.Commands
                 fho.SetFailuresPreprocessor(failureHandler);
                 tx.SetFailureHandlingOptions(fho);
 
-                vp.SetBoxCenter(new XYZ(request.PositionMm.U * MmToFeet, request.PositionMm.V * MmToFeet, 0));
+                foreach (var (vp, pos) in resolved)
+                {
+                    vp.SetBoxCenter(new XYZ(pos.U * MmToFeet, pos.V * MmToFeet, 0));
+                }
 
                 tx.Commit();
                 warnings.AddRange(failureHandler.CapturedWarnings);
             }
 
-            if (doc.GetElement(vp.SheetId) is ViewSheet sheet)
+            if (doc.GetElement(resolved[0].Vp.SheetId) is ViewSheet sheet)
             {
                 PopulateSheetInfo(doc, sheet, result);
             }
-            result.ViewportId = vp.Id.ToLongId();
-            result.AffectedElementIds = new List<long> { vp.Id.ToLongId() };
+            result.ViewportId = resolved[resolved.Count - 1].Vp.Id.ToLongId();
+            result.AffectedElementIds = resolved.Select(r => r.Vp.Id.ToLongId()).ToList();
             result.Warnings = warnings.Count > 0 ? warnings : null;
             result.Success = true;
-            result.Message = $"Moved viewport {vp.Id.ToLongId()} to ({request.PositionMm.U:0.#}, {request.PositionMm.V:0.#}) mm.";
+            result.Message = resolved.Count == 1
+                ? $"Moved viewport {resolved[0].Vp.Id.ToLongId()} to ({resolved[0].Pos.U:0.#}, {resolved[0].Pos.V:0.#}) mm."
+                : $"Moved {resolved.Count} viewport(s) in one transaction.";
         }
 
         private static void ExecuteAlignViewports(Document doc, ManageSheetsRequest request, ManageSheetsResult result)
@@ -475,6 +609,7 @@ namespace RevitMCP.Plugin.Commands
                     {
                         duplicated.ViewTemplateId = template.Id;
                     }
+                    ApplyCropToView(doc, duplicated, request);
                 }
 
                 tx.Commit();
@@ -490,6 +625,7 @@ namespace RevitMCP.Plugin.Commands
 
             result.ViewId = duplicated.Id.ToLongId();
             result.ViewName = duplicated.Name;
+            result.CropBoxMm = GetViewCropBoxMm(duplicated);
             result.AffectedElementIds = new List<long> { duplicated.Id.ToLongId() };
             result.Warnings = warnings.Count > 0 ? warnings : null;
             result.Success = true;
@@ -528,66 +664,7 @@ namespace RevitMCP.Plugin.Commands
                     view.ViewTemplateId = template.Id;
                 }
 
-                if (request.CropBoxActive.HasValue)
-                {
-                    view.CropBoxActive = request.CropBoxActive.Value;
-                }
-                if (request.CropBoxVisible.HasValue)
-                {
-                    view.CropBoxVisible = request.CropBoxVisible.Value;
-                }
-
-                if (request.CropMinMm != null && request.CropMaxMm != null)
-                {
-                    BoundingBoxXYZ crop = view.CropBox;
-                    double minU = Math.Min(request.CropMinMm.U, request.CropMaxMm.U) * MmToFeet;
-                    double maxU = Math.Max(request.CropMinMm.U, request.CropMaxMm.U) * MmToFeet;
-                    double minV = Math.Min(request.CropMinMm.V, request.CropMaxMm.V) * MmToFeet;
-                    double maxV = Math.Max(request.CropMinMm.V, request.CropMaxMm.V) * MmToFeet;
-                    crop.Min = new XYZ(minU, minV, crop.Min.Z);
-                    crop.Max = new XYZ(maxU, maxV, crop.Max.Z);
-                    view.CropBoxActive = true;
-                    view.CropBox = crop;
-                }
-                else if (request.ElementIds != null && request.ElementIds.Count > 0)
-                {
-                    BoundingBoxXYZ crop = view.CropBox;
-                    Transform inv = crop.Transform.Inverse;
-                    double minX = double.MaxValue, minY = double.MaxValue;
-                    double maxX = double.MinValue, maxY = double.MinValue;
-                    bool found = false;
-
-                    foreach (long rawId in request.ElementIds.Distinct())
-                    {
-                        Element? elem = doc.GetElement(ElementIdExtensions.FromLongId(rawId));
-                        BoundingBoxXYZ? bb = elem?.get_BoundingBox(view) ?? elem?.get_BoundingBox(null);
-                        if (bb == null) continue;
-
-                        double[] xs = { bb.Min.X, bb.Max.X };
-                        double[] ys = { bb.Min.Y, bb.Max.Y };
-                        double[] zs = { bb.Min.Z, bb.Max.Z };
-                        foreach (double x in xs)
-                        foreach (double y in ys)
-                        foreach (double z in zs)
-                        {
-                            XYZ local = inv.OfPoint(new XYZ(x, y, z));
-                            if (local.X < minX) minX = local.X;
-                            if (local.X > maxX) maxX = local.X;
-                            if (local.Y < minY) minY = local.Y;
-                            if (local.Y > maxY) maxY = local.Y;
-                            found = true;
-                        }
-                    }
-
-                    if (found)
-                    {
-                        double marginFt = Math.Max(0, request.MarginMm) * MmToFeet;
-                        crop.Min = new XYZ(minX - marginFt, minY - marginFt, crop.Min.Z);
-                        crop.Max = new XYZ(maxX + marginFt, maxY + marginFt, crop.Max.Z);
-                        view.CropBoxActive = true;
-                        view.CropBox = crop;
-                    }
-                }
+                ApplyCropToView(doc, view, request);
 
                 tx.Commit();
                 warnings.AddRange(failureHandler.CapturedWarnings);
@@ -595,10 +672,95 @@ namespace RevitMCP.Plugin.Commands
 
             result.ViewId = view.Id.ToLongId();
             result.ViewName = view.Name;
+            result.CropBoxMm = GetViewCropBoxMm(view);
             result.AffectedElementIds = new List<long> { view.Id.ToLongId() };
             result.Warnings = warnings.Count > 0 ? warnings : null;
             result.Success = true;
             result.Message = $"Updated crop/template settings on view '{view.Name}' (ID {view.Id.ToLongId()}).";
+        }
+
+        private static void ApplyCropToView(Document doc, View view, ManageSheetsRequest request)
+        {
+            if (request.CropBoxActive.HasValue)
+            {
+                view.CropBoxActive = request.CropBoxActive.Value;
+            }
+            if (request.CropBoxVisible.HasValue)
+            {
+                view.CropBoxVisible = request.CropBoxVisible.Value;
+            }
+
+            if (request.CropMinMm != null && request.CropMaxMm != null)
+            {
+                BoundingBoxXYZ crop = view.CropBox;
+                double minU = Math.Min(request.CropMinMm.U, request.CropMaxMm.U) * MmToFeet;
+                double maxU = Math.Max(request.CropMinMm.U, request.CropMaxMm.U) * MmToFeet;
+                double minV = Math.Min(request.CropMinMm.V, request.CropMaxMm.V) * MmToFeet;
+                double maxV = Math.Max(request.CropMinMm.V, request.CropMaxMm.V) * MmToFeet;
+                crop.Min = new XYZ(minU, minV, crop.Min.Z);
+                crop.Max = new XYZ(maxU, maxV, crop.Max.Z);
+                view.CropBoxActive = true;
+                view.CropBox = crop;
+            }
+            else if (request.ElementIds != null && request.ElementIds.Count > 0)
+            {
+                BoundingBoxXYZ crop = view.CropBox;
+                Transform inv = crop.Transform.Inverse;
+                double minX = double.MaxValue, minY = double.MaxValue;
+                double maxX = double.MinValue, maxY = double.MinValue;
+                bool found = false;
+
+                foreach (long rawId in request.ElementIds.Distinct())
+                {
+                    Element? elem = doc.GetElement(ElementIdExtensions.FromLongId(rawId));
+                    BoundingBoxXYZ? bb = elem?.get_BoundingBox(view) ?? elem?.get_BoundingBox(null);
+                    if (bb == null) continue;
+
+                    double[] xs = { bb.Min.X, bb.Max.X };
+                    double[] ys = { bb.Min.Y, bb.Max.Y };
+                    double[] zs = { bb.Min.Z, bb.Max.Z };
+                    foreach (double x in xs)
+                    foreach (double y in ys)
+                    foreach (double z in zs)
+                    {
+                        XYZ local = inv.OfPoint(new XYZ(x, y, z));
+                        if (local.X < minX) minX = local.X;
+                        if (local.X > maxX) maxX = local.X;
+                        if (local.Y < minY) minY = local.Y;
+                        if (local.Y > maxY) maxY = local.Y;
+                        found = true;
+                    }
+                }
+
+                if (found)
+                {
+                    double marginFt = Math.Max(0, request.MarginMm) * MmToFeet;
+                    crop.Min = new XYZ(minX - marginFt, minY - marginFt, crop.Min.Z);
+                    crop.Max = new XYZ(maxX + marginFt, maxY + marginFt, crop.Max.Z);
+                    view.CropBoxActive = true;
+                    view.CropBox = crop;
+                }
+            }
+        }
+
+        private static UvBoxMm? GetViewCropBoxMm(View view)
+        {
+            try
+            {
+                BoundingBoxXYZ? crop = view.CropBox;
+                if (crop == null) return null;
+                return new UvBoxMm
+                {
+                    MinU = Math.Round(crop.Min.X * FeetToMm, 1),
+                    MinV = Math.Round(crop.Min.Y * FeetToMm, 1),
+                    MaxU = Math.Round(crop.Max.X * FeetToMm, 1),
+                    MaxV = Math.Round(crop.Max.Y * FeetToMm, 1)
+                };
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private static void ExecuteCreateSection(Document doc, ManageSheetsRequest request, ManageSheetsResult result)
@@ -810,6 +972,7 @@ namespace RevitMCP.Plugin.Commands
 
             result.ViewId = created.Id.ToLongId();
             result.ViewName = created.Name;
+            result.CropBoxMm = GetViewCropBoxMm(created);
             result.AffectedElementIds = new List<long> { created.Id.ToLongId() };
             result.Warnings = warnings.Count > 0 ? warnings : null;
             result.Success = true;
@@ -823,7 +986,9 @@ namespace RevitMCP.Plugin.Commands
             result.SheetName = sheet.Name;
             result.TitleBlockOutlineMm = GetTitleBlockOutlineMm(doc, sheet);
             result.Viewports = CollectSheetViewports(doc, sheet);
-            result.LayoutWarnings = CheckSheetLayoutWarnings(result.TitleBlockOutlineMm, result.Viewports);
+            var schedules = CollectSheetSchedules(doc, sheet);
+            result.Schedules = schedules.Count > 0 ? schedules : null;
+            result.LayoutWarnings = CheckSheetLayoutWarnings(result.TitleBlockOutlineMm, result.Viewports, schedules);
         }
 
         private static UvBoxMm? GetTitleBlockOutlineMm(Document doc, ViewSheet sheet)
@@ -875,7 +1040,41 @@ namespace RevitMCP.Plugin.Commands
             return list;
         }
 
-        private static List<string>? CheckSheetLayoutWarnings(UvBoxMm? tbBox, List<SheetViewportInfo> viewports)
+        private static List<SheetScheduleInfo> CollectSheetSchedules(Document doc, ViewSheet sheet)
+        {
+            var list = new List<SheetScheduleInfo>();
+            var instances = new FilteredElementCollector(doc, sheet.Id)
+                .OfClass(typeof(ScheduleSheetInstance))
+                .Cast<ScheduleSheetInstance>();
+
+            foreach (ScheduleSheetInstance inst in instances)
+            {
+                if (inst.IsTitleblockRevisionSchedule) continue;
+                BoundingBoxXYZ? bb = inst.get_BoundingBox(sheet);
+                ViewSchedule? sch = doc.GetElement(inst.ScheduleId) as ViewSchedule;
+                list.Add(new SheetScheduleInfo
+                {
+                    ScheduleInstanceId = inst.Id.ToLongId(),
+                    ScheduleId = inst.ScheduleId.ToLongId(),
+                    ScheduleName = sch?.Name ?? inst.Name,
+                    OutlineMm = bb != null
+                        ? new UvBoxMm
+                        {
+                            MinU = Math.Round(bb.Min.X * FeetToMm, 1),
+                            MinV = Math.Round(bb.Min.Y * FeetToMm, 1),
+                            MaxU = Math.Round(bb.Max.X * FeetToMm, 1),
+                            MaxV = Math.Round(bb.Max.Y * FeetToMm, 1)
+                        }
+                        : null
+                });
+            }
+            return list;
+        }
+
+        private static List<string>? CheckSheetLayoutWarnings(
+            UvBoxMm? tbBox,
+            List<SheetViewportInfo> viewports,
+            List<SheetScheduleInfo>? schedules = null)
         {
             var warnings = new List<string>();
             if (tbBox != null)
@@ -906,83 +1105,24 @@ namespace RevitMCP.Plugin.Commands
                         warnings.Add($"Viewport {viewports[i].ViewportId} ('{viewports[i].ViewName}') overlaps viewport {viewports[j].ViewportId} ('{viewports[j].ViewName}').");
                     }
                 }
+
+                if (schedules != null)
+                {
+                    foreach (var sch in schedules)
+                    {
+                        UvBoxMm? sb = sch.OutlineMm;
+                        if (sb == null) continue;
+                        double du = Math.Min(a.MaxU, sb.MaxU) - Math.Max(a.MinU, sb.MinU);
+                        double dv = Math.Min(a.MaxV, sb.MaxV) - Math.Max(a.MinV, sb.MinV);
+                        if (du > 1.0 && dv > 1.0)
+                        {
+                            warnings.Add($"Viewport {viewports[i].ViewportId} ('{viewports[i].ViewName}') overlaps schedule '{sch.ScheduleName}' ({sch.ScheduleInstanceId}).");
+                        }
+                    }
+                }
             }
 
             return warnings.Count > 0 ? warnings : null;
-        }
-
-        private static XYZ ComputeAutoViewportCenter(UvBoxMm? tbBox, List<SheetViewportInfo> existingVps, string? autoLayout)
-        {
-            if (tbBox == null)
-            {
-                return new XYZ(200.0 * MmToFeet, 150.0 * MmToFeet, 0);
-            }
-
-            // Leave standard GOST/ISO margins (20 mm left, 10 mm right/top, 60 mm bottom for stamp)
-            double usableMinU = tbBox.MinU + 25.0;
-            double usableMaxU = tbBox.MaxU - 15.0;
-            double usableMinV = tbBox.MinV + 60.0;
-            double usableMaxV = tbBox.MaxV - 15.0;
-
-            double cx = (usableMinU + usableMaxU) * 0.5;
-            double cy = (usableMinV + usableMaxV) * 0.5;
-
-            if (existingVps.Count > 0 && string.Equals(autoLayout?.Trim(), "next_free", StringComparison.OrdinalIgnoreCase))
-            {
-                double rightMost = existingVps.Where(v => v.OutlineMm != null).Select(v => v.OutlineMm!.MaxU).DefaultIfEmpty(usableMinU).Max();
-                if (rightMost + 50.0 < usableMaxU)
-                {
-                    cx = (rightMost + usableMaxU) * 0.5;
-                }
-            }
-
-            return new XYZ(cx * MmToFeet, cy * MmToFeet, 0);
-        }
-
-        private static void TryNudgeViewportToFreeSpace(Viewport vp, UvBoxMm? tbBox, List<SheetViewportInfo> existingVps)
-        {
-            Outline o = vp.GetBoxOutline();
-            double wMm = (o.MaximumPoint.X - o.MinimumPoint.X) * FeetToMm;
-            double hMm = (o.MaximumPoint.Y - o.MinimumPoint.Y) * FeetToMm;
-
-            double minU = (tbBox?.MinU ?? 0) + 25.0;
-            double maxU = (tbBox?.MaxU ?? 841.0) - 15.0;
-            double minV = (tbBox?.MinV ?? 0) + 60.0;
-            double maxV = (tbBox?.MaxV ?? 594.0) - 15.0;
-
-            double step = 20.0;
-            for (double y = maxV - hMm * 0.5; y >= minV + hMm * 0.5; y -= step)
-            {
-                for (double x = minU + wMm * 0.5; x <= maxU - wMm * 0.5; x += step)
-                {
-                    var cand = new UvBoxMm
-                    {
-                        MinU = x - wMm * 0.5,
-                        MaxU = x + wMm * 0.5,
-                        MinV = y - hMm * 0.5,
-                        MaxV = y + hMm * 0.5
-                    };
-
-                    bool collides = false;
-                    foreach (var ex in existingVps)
-                    {
-                        if (ex.OutlineMm == null) continue;
-                        double du = Math.Min(cand.MaxU, ex.OutlineMm.MaxU) - Math.Max(cand.MinU, ex.OutlineMm.MinU);
-                        double dv = Math.Min(cand.MaxV, ex.OutlineMm.MaxV) - Math.Max(cand.MinV, ex.OutlineMm.MinV);
-                        if (du > -5.0 && dv > -5.0)
-                        {
-                            collides = true;
-                            break;
-                        }
-                    }
-
-                    if (!collides)
-                    {
-                        vp.SetBoxCenter(new XYZ(x * MmToFeet, y * MmToFeet, 0));
-                        return;
-                    }
-                }
-            }
         }
 
         private static ViewSheet? ResolveSheet(Document doc, long? sheetId, string? sheetNumber, out string? error)

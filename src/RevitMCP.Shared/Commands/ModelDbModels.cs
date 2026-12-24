@@ -644,6 +644,91 @@ namespace RevitMCP.Shared.Commands
 
         [JsonPropertyName("wadd")]
         public List<long>? WarningAdditionalElementIds { get; set; }
+
+        // Sheet titleblock instance dimensions (Kind = "sh")
+        [JsonPropertyName("tbtid")]
+        public long? TitleBlockTypeId { get; set; }
+
+        [JsonPropertyName("shw")]
+        public double? SheetWidthMm { get; set; }
+
+        [JsonPropertyName("shh")]
+        public double? SheetHeightMm { get; set; }
+
+        // Annotation & documentation catalog types (Kind = "at_tag", "at_dim", "at_txt", "at_fr", "at_sym", "at_tb", "at_rev", "at_vft")
+        [JsonPropertyName("bic")]
+        public string? BuiltInCategoryName { get; set; }
+
+        [JsonPropertyName("act")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsActive { get; set; }
+
+        [JsonPropertyName("sty")]
+        public string? StyleType { get; set; }
+
+        [JsonPropertyName("tsz")]
+        public double? TextSizeMm { get; set; }
+
+        [JsonPropertyName("fnt")]
+        public string? FontName { get; set; }
+
+        [JsonPropertyName("bld")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsBold { get; set; }
+
+        [JsonPropertyName("itl")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsItalic { get; set; }
+
+        [JsonPropertyName("bg")]
+        public string? Background { get; set; }
+
+        [JsonPropertyName("msk")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsMasking { get; set; }
+
+        [JsonPropertyName("fgp")]
+        public string? FgPatternName { get; set; }
+
+        [JsonPropertyName("fgc")]
+        public string? FgColorRgb { get; set; }
+
+        [JsonPropertyName("bgp")]
+        public string? BgPatternName { get; set; }
+
+        [JsonPropertyName("bgc")]
+        public string? BgColorRgb { get; set; }
+
+        // Revision fields (Kind = "at_rev")
+        [JsonPropertyName("rseq")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int RevisionSequence { get; set; }
+
+        [JsonPropertyName("rnum")]
+        public string? RevisionNumber { get; set; }
+
+        [JsonPropertyName("rdesc")]
+        public string? RevisionDescription { get; set; }
+
+        [JsonPropertyName("rdate")]
+        public string? RevisionDate { get; set; }
+
+        [JsonPropertyName("riss")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool RevisionIssued { get; set; }
+
+        [JsonPropertyName("rito")]
+        public string? RevisionIssuedTo { get; set; }
+
+        [JsonPropertyName("riby")]
+        public string? RevisionIssuedBy { get; set; }
+
+        [JsonPropertyName("rvis")]
+        public string? RevisionVisibility { get; set; }
+
+        // ViewFamilyType field (Kind = "at_vft")
+        [JsonPropertyName("vfam")]
+        public string? ViewFamilyName { get; set; }
     }
 
     public class QuerySqlRequest

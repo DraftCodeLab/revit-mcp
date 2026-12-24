@@ -120,6 +120,7 @@ namespace RevitMCP.Shared.Commands
         public string? ViewName { get; set; }
         public long? CreatedElementId { get; set; }
         public List<long>? CreatedElementIds { get; set; }
+        public UvBoxMm? BoundsMm { get; set; }
         public List<long>? DeletedElementIds { get; set; }
         public List<AnnotationInfo>? Annotations { get; set; }
         public int SegmentCount { get; set; }

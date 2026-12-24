@@ -237,6 +237,7 @@ namespace RevitMCP.Plugin.Commands
 
             result.CreatedElementId = createdId;
             result.CreatedElementIds = new List<long> { createdId };
+            result.BoundsMm = TryGetUvBoxById(doc, createdId, view);
             result.LoopCount = loops.Count;
             result.SegmentCount = totalSegments;
             result.Warnings = warnings.Count > 0 ? warnings : null;
@@ -282,6 +283,37 @@ namespace RevitMCP.Plugin.Commands
                 "Create text note");
 
             var warnings = new List<WarningRecord>();
+            double? resolvedWidthFt = null;
+            if (request.WidthMm.HasValue && request.WidthMm.Value > 0.0)
+            {
+                double minFt = TextNote.GetMinimumAllowedWidth(doc, textType.Id);
+                double maxFt = TextNote.GetMaximumAllowedWidth(doc, textType.Id);
+                double widthFt = request.WidthMm.Value * MmToFeet;
+
+                if (widthFt > maxFt && view.Scale > 1)
+                {
+                    double scaledFt = widthFt / view.Scale;
+                    if (scaledFt >= minFt && scaledFt <= maxFt)
+                    {
+                        widthFt = scaledFt;
+                        warnings.Add(new WarningRecord
+                        {
+                            Severity = "Warning",
+                            Message = $"TextNote widthMm={request.WidthMm.Value:0.#} exceeded paper-space limit ({maxFt * FeetToMm:0.#} mm) and was divided by view scale 1:{view.Scale} to {widthFt * FeetToMm:0.#} mm on paper."
+                        });
+                    }
+                }
+
+                if (widthFt < minFt || widthFt > maxFt)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = $"widthMm={request.WidthMm.Value:0.#} is outside allowed paper-space range [{minFt * FeetToMm:0.#}..{maxFt * FeetToMm:0.#}] mm for TextNoteType '{textType.Name}' (omit widthMm for auto-width).";
+                    return;
+                }
+
+                resolvedWidthFt = widthFt;
+            }
+
             long createdId;
 
             using (var tx = new Transaction(doc, txName))
@@ -292,8 +324,8 @@ namespace RevitMCP.Plugin.Commands
                 fho.SetFailuresPreprocessor(failureHandler);
                 tx.SetFailureHandlingOptions(fho);
 
-                TextNote note = request.WidthMm.HasValue && request.WidthMm.Value > 1.0
-                    ? TextNote.Create(doc, view.Id, position, request.WidthMm.Value * MmToFeet, request.Text, options)
+                TextNote note = resolvedWidthFt.HasValue
+                    ? TextNote.Create(doc, view.Id, position, resolvedWidthFt.Value, request.Text, options)
                     : TextNote.Create(doc, view.Id, position, request.Text, options);
 
                 if (request.Leaders != null && request.Leaders.Count > 0)
@@ -321,6 +353,7 @@ namespace RevitMCP.Plugin.Commands
 
             result.CreatedElementId = createdId;
             result.CreatedElementIds = new List<long> { createdId };
+            result.BoundsMm = TryGetUvBoxById(doc, createdId, view);
             result.Warnings = warnings.Count > 0 ? warnings : null;
             result.Success = true;
             result.Message = $"Created TextNote {createdId} ('{textType.Name}') on view '{view.Name}'.";
@@ -382,6 +415,7 @@ namespace RevitMCP.Plugin.Commands
 
             result.CreatedElementId = createdId;
             result.CreatedElementIds = new List<long> { createdId };
+            result.BoundsMm = TryGetUvBoxById(doc, createdId, view);
             result.Warnings = warnings.Count > 0 ? warnings : null;
             result.Success = true;
             result.Message = $"Placed 2D symbol '{symbol.FamilyName}: {symbol.Name}' (ID {createdId}) on view '{view.Name}'.";
@@ -407,7 +441,9 @@ namespace RevitMCP.Plugin.Commands
             bool useViewUv = ResolveUseViewUv(view, request.CoordMode);
             double minSegMm = Math.Max(AnnotationContourMath.DefaultMinSegmentMm, doc.Application.ShortCurveTolerance * FeetToMm * 1.25);
 
-            CurveLoop? loop = BuildCurveLoop(view, request.OuterLoop, useViewUv, minSegMm, out int segCount, out string? loopError);
+            // Revit RevisionCloud.Create puffs arcs to the right of curve direction, so CW orientation is required for outward arcs
+            List<ContourVertexMm> cwLoop = AnnotationContourMath.EnsureClockwise(request.OuterLoop, minSegMm);
+            CurveLoop? loop = BuildCurveLoop(view, cwLoop, useViewUv, minSegMm, out int segCount, out string? loopError);
             if (loop == null)
             {
                 result.Success = false;
@@ -450,6 +486,7 @@ namespace RevitMCP.Plugin.Commands
 
             result.CreatedElementId = createdId;
             result.CreatedElementIds = new List<long> { createdId };
+            result.BoundsMm = TryGetUvBoxById(doc, createdId, view);
             result.LoopCount = 1;
             result.SegmentCount = segCount;
             result.Warnings = warnings.Count > 0 ? warnings : null;
@@ -760,6 +797,12 @@ namespace RevitMCP.Plugin.Commands
                 case "right": return HorizontalTextAlignment.Right;
                 default: return HorizontalTextAlignment.Left;
             }
+        }
+
+        private static UvBoxMm? TryGetUvBoxById(Document doc, long elementId, View view)
+        {
+            Element? elem = doc.GetElement(ElementIdExtensions.FromLongId(elementId));
+            return elem != null ? TryGetUvBox(elem, view) : null;
         }
 
         private static UvBoxMm? TryGetUvBox(Element elem, View view)

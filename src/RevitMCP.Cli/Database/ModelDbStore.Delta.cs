@@ -288,6 +288,7 @@ namespace RevitMCP.Cli.Database
                         var deferredLevelLinks = new List<(long RowId, string LevelUid)>();
                         var deferredRelations = new List<(long ElementRowId, ModelDbDumpRecord Rec)>();
                         var deferredWarnings = new List<ModelDbDumpRecord>();
+                        var deferredAnnotationCatalog = new List<ModelDbDumpRecord>();
 
                         using var upsertLevelCmd = conn.CreateCommand();
                         upsertLevelCmd.Transaction = tx;
@@ -634,6 +635,19 @@ namespace RevitMCP.Cli.Database
                                         deferredWarnings.Add(rec);
                                         break;
                                     }
+
+                                    case "at_tag":
+                                    case "at_dim":
+                                    case "at_txt":
+                                    case "at_fr":
+                                    case "at_sym":
+                                    case "at_tb":
+                                    case "at_rev":
+                                    case "at_vft":
+                                    {
+                                        deferredAnnotationCatalog.Add(rec);
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -694,6 +708,11 @@ namespace RevitMCP.Cli.Database
                             {
                                 InsertWarnings(conn, tx, deferredWarnings);
                             }
+                        }
+
+                        if (deferredAnnotationCatalog.Count > 0)
+                        {
+                            ReplaceAnnotationCatalog(conn, tx, deferredAnnotationCatalog, clearExisting: true);
                         }
 
                         if (deferredTypeLinks.Count > 0)

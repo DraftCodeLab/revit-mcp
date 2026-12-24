@@ -689,6 +689,9 @@ namespace RevitMCP.Plugin.Commands
                     {
                         EmitWarnings(doc, writer, ref warningCount);
                     }
+
+                    // 5g. Annotation & documentation catalog types (compact lookup tables for SQL)
+                    EmitAnnotationCatalog(doc, writer);
                 }
 
                 sw.Stop();
@@ -1084,6 +1087,51 @@ namespace RevitMCP.Plugin.Commands
                 }
             }
 
+            // Pre-collect TitleBlock instances on sheets in one pass (instance-driven SHEET_WIDTH / SHEET_HEIGHT)
+            var sheetTitleBlocks = new Dictionary<long, (long? TypeId, double? WidthMm, double? HeightMm)>();
+            try
+            {
+                foreach (FamilyInstance tb in new FilteredElementCollector(doc)
+                    .OfCategory(BuiltInCategory.OST_TitleBlocks)
+                    .WhereElementIsNotElementType()
+                    .OfType<FamilyInstance>())
+                {
+                    if (tb.OwnerViewId == null || tb.OwnerViewId == ElementId.InvalidElementId) continue;
+                    long sheetEid = tb.OwnerViewId.ToLongId();
+                    if (sheetTitleBlocks.ContainsKey(sheetEid)) continue;
+
+                    long? tbTypeId = tb.Symbol != null ? tb.Symbol.Id.ToLongId() : (long?)null;
+                    double? wMm = null;
+                    double? hMm = null;
+                    try
+                    {
+                        Parameter? pw = tb.get_Parameter(BuiltInParameter.SHEET_WIDTH);
+                        Parameter? ph = tb.get_Parameter(BuiltInParameter.SHEET_HEIGHT);
+                        if (pw != null && pw.HasValue) wMm = Math.Round(pw.AsDouble() * 304.8, 1);
+                        if (ph != null && ph.HasValue) hMm = Math.Round(ph.AsDouble() * 304.8, 1);
+                    }
+                    catch { }
+
+                    if (!wMm.HasValue || !hMm.HasValue)
+                    {
+                        try
+                        {
+                            View? ownerView = doc.GetElement(tb.OwnerViewId) as View;
+                            BoundingBoxXYZ? bb = ownerView != null ? tb.get_BoundingBox(ownerView) : tb.get_BoundingBox(null);
+                            if (bb != null)
+                            {
+                                wMm ??= Math.Round((bb.Max.X - bb.Min.X) * 304.8, 1);
+                                hMm ??= Math.Round((bb.Max.Y - bb.Min.Y) * 304.8, 1);
+                            }
+                        }
+                        catch { }
+                    }
+
+                    sheetTitleBlocks[sheetEid] = (tbTypeId, wMm, hMm);
+                }
+            }
+            catch { }
+
             // 1. Views and Sheets
             foreach (View v in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>())
             {
@@ -1101,13 +1149,17 @@ namespace RevitMCP.Plugin.Commands
                 {
                     EnsureElementEmitted(sheet, "Sheets", (long)BuiltInCategory.OST_Sheets);
 
+                    sheetTitleBlocks.TryGetValue(sheet.Id.ToLongId(), out var tbInfo);
                     var shRec = new ModelDbDumpRecord
                     {
                         Kind = "sh",
                         UniqueId = sheet.UniqueId,
                         SheetNumber = sheet.SheetNumber ?? string.Empty,
                         SheetName = sheet.Name ?? string.Empty,
-                        IsPlaceholder = sheet.IsPlaceholder
+                        IsPlaceholder = sheet.IsPlaceholder,
+                        TitleBlockTypeId = tbInfo.TypeId,
+                        SheetWidthMm = tbInfo.WidthMm,
+                        SheetHeightMm = tbInfo.HeightMm
                     };
                     writer.WriteLine(JsonSerializer.Serialize(shRec, DumpJsonOptions));
                     sheetCount++;
@@ -2196,6 +2248,8 @@ namespace RevitMCP.Plugin.Commands
                     {
                         EmitWarnings(doc, writer, ref warningCount);
                     }
+
+                    EmitAnnotationCatalog(doc, writer);
                 }
 
                 sw.Stop();
@@ -2388,6 +2442,229 @@ namespace RevitMCP.Plugin.Commands
             sb.Append(";iw=").Append(includeWarnings ? "1" : "0");
 
             return ComputeShortSha256(sb.ToString());
+        }
+
+        private static void EmitAnnotationCatalog(Document doc, StreamWriter writer)
+        {
+            static string? ResolveBuiltInCategoryName(Category? cat)
+            {
+                if (cat == null) return null;
+                long raw = cat.Id.ToLongId();
+                if (raw >= int.MinValue && raw <= int.MaxValue)
+                {
+                    int intId = (int)raw;
+                    if (Enum.IsDefined(typeof(BuiltInCategory), intId))
+                    {
+                        return ((BuiltInCategory)intId).ToString();
+                    }
+                }
+                return null;
+            }
+
+            static string? FormatColorRgb(Color? c)
+            {
+                if (c == null || !c.IsValid) return null;
+                return $"{c.Red},{c.Green},{c.Blue}";
+            }
+
+            // 1. FamilySymbol-based annotation/detail/titleblock/tag types (single collector pass)
+            try
+            {
+                foreach (FamilySymbol sym in new FilteredElementCollector(doc)
+                    .OfClass(typeof(FamilySymbol))
+                    .Cast<FamilySymbol>())
+                {
+                    Category? cat = sym.Category;
+                    if (cat == null) continue;
+                    string? bicName = ResolveBuiltInCategoryName(cat);
+                    long rawCatId = cat.Id.ToLongId();
+
+                    if (rawCatId == (long)BuiltInCategory.OST_TitleBlocks)
+                    {
+                        writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                        {
+                            Kind = "at_tb",
+                            ElementId = sym.Id.ToLongId(),
+                            FamilyName = sym.FamilyName ?? string.Empty,
+                            TypeName = sym.Name ?? string.Empty,
+                            IsActive = sym.IsActive
+                        }, DumpJsonOptions));
+                    }
+                    else if (rawCatId == (long)BuiltInCategory.OST_GenericAnnotation ||
+                             rawCatId == (long)BuiltInCategory.OST_DetailComponents)
+                    {
+                        writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                        {
+                            Kind = "at_sym",
+                            ElementId = sym.Id.ToLongId(),
+                            FamilyName = sym.FamilyName ?? string.Empty,
+                            TypeName = sym.Name ?? string.Empty,
+                            Category = cat.Name ?? string.Empty,
+                            BuiltInCategoryName = bicName,
+                            IsActive = sym.IsActive
+                        }, DumpJsonOptions));
+                    }
+                    else if (cat.CategoryType == CategoryType.Annotation &&
+                             bicName != null &&
+                             bicName.IndexOf("Tag", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                        {
+                            Kind = "at_tag",
+                            ElementId = sym.Id.ToLongId(),
+                            FamilyName = sym.FamilyName ?? string.Empty,
+                            TypeName = sym.Name ?? string.Empty,
+                            Category = cat.Name ?? string.Empty,
+                            BuiltInCategoryName = bicName,
+                            IsActive = sym.IsActive
+                        }, DumpJsonOptions));
+                    }
+                }
+            }
+            catch { }
+
+            // 2. DimensionType
+            try
+            {
+                foreach (DimensionType dt in new FilteredElementCollector(doc)
+                    .OfClass(typeof(DimensionType))
+                    .Cast<DimensionType>())
+                {
+                    if (string.IsNullOrEmpty(dt.Name)) continue;
+                    writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                    {
+                        Kind = "at_dim",
+                        ElementId = dt.Id.ToLongId(),
+                        FamilyName = dt.FamilyName ?? string.Empty,
+                        TypeName = dt.Name ?? string.Empty,
+                        StyleType = dt.StyleType.ToString()
+                    }, DumpJsonOptions));
+                }
+            }
+            catch { }
+
+            // 3. TextNoteType
+            try
+            {
+                foreach (TextNoteType tt in new FilteredElementCollector(doc)
+                    .OfClass(typeof(TextNoteType))
+                    .Cast<TextNoteType>())
+                {
+                    if (string.IsNullOrEmpty(tt.Name)) continue;
+                    double? sizeMm = null;
+                    string? font = null;
+                    bool bold = false;
+                    bool italic = false;
+                    string? bg = null;
+                    try
+                    {
+                        Parameter? ps = tt.get_Parameter(BuiltInParameter.TEXT_SIZE);
+                        if (ps != null && ps.HasValue) sizeMm = Math.Round(ps.AsDouble() * 304.8, 2);
+                        font = tt.get_Parameter(BuiltInParameter.TEXT_FONT)?.AsString();
+                        bold = (tt.get_Parameter(BuiltInParameter.TEXT_STYLE_BOLD)?.AsInteger() ?? 0) != 0;
+                        italic = (tt.get_Parameter(BuiltInParameter.TEXT_STYLE_ITALIC)?.AsInteger() ?? 0) != 0;
+                        Parameter? pbg = tt.get_Parameter(BuiltInParameter.TEXT_BACKGROUND);
+                        if (pbg != null && pbg.HasValue)
+                        {
+                            bg = pbg.AsInteger() == 0 ? "Opaque" : "Transparent";
+                        }
+                    }
+                    catch { }
+
+                    writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                    {
+                        Kind = "at_txt",
+                        ElementId = tt.Id.ToLongId(),
+                        TypeName = tt.Name ?? string.Empty,
+                        TextSizeMm = sizeMm,
+                        FontName = font,
+                        IsBold = bold,
+                        IsItalic = italic,
+                        Background = bg
+                    }, DumpJsonOptions));
+                }
+            }
+            catch { }
+
+            // 4. FilledRegionType
+            try
+            {
+                foreach (FilledRegionType frt in new FilteredElementCollector(doc)
+                    .OfClass(typeof(FilledRegionType))
+                    .Cast<FilledRegionType>())
+                {
+                    string? fgPat = null;
+                    string? fgCol = null;
+                    string? bgPat = null;
+                    string? bgCol = null;
+                    try
+                    {
+                        if (frt.ForegroundPatternId != null && frt.ForegroundPatternId != ElementId.InvalidElementId)
+                            fgPat = doc.GetElement(frt.ForegroundPatternId)?.Name;
+                        fgCol = FormatColorRgb(frt.ForegroundPatternColor);
+                        if (frt.BackgroundPatternId != null && frt.BackgroundPatternId != ElementId.InvalidElementId)
+                            bgPat = doc.GetElement(frt.BackgroundPatternId)?.Name;
+                        bgCol = FormatColorRgb(frt.BackgroundPatternColor);
+                    }
+                    catch { }
+
+                    writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                    {
+                        Kind = "at_fr",
+                        ElementId = frt.Id.ToLongId(),
+                        TypeName = frt.Name ?? string.Empty,
+                        IsMasking = frt.IsMasking,
+                        FgPatternName = fgPat,
+                        FgColorRgb = fgCol,
+                        BgPatternName = bgPat,
+                        BgColorRgb = bgCol
+                    }, DumpJsonOptions));
+                }
+            }
+            catch { }
+
+            // 5. Revisions
+            try
+            {
+                foreach (Revision rev in new FilteredElementCollector(doc)
+                    .OfClass(typeof(Revision))
+                    .Cast<Revision>())
+                {
+                    writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                    {
+                        Kind = "at_rev",
+                        ElementId = rev.Id.ToLongId(),
+                        RevisionSequence = rev.SequenceNumber,
+                        RevisionNumber = rev.RevisionNumber ?? string.Empty,
+                        RevisionDescription = rev.Description ?? string.Empty,
+                        RevisionDate = rev.RevisionDate ?? string.Empty,
+                        RevisionIssued = rev.Issued,
+                        RevisionIssuedTo = rev.IssuedTo ?? string.Empty,
+                        RevisionIssuedBy = rev.IssuedBy ?? string.Empty,
+                        RevisionVisibility = rev.Visibility.ToString()
+                    }, DumpJsonOptions));
+                }
+            }
+            catch { }
+
+            // 6. ViewFamilyType
+            try
+            {
+                foreach (ViewFamilyType vft in new FilteredElementCollector(doc)
+                    .OfClass(typeof(ViewFamilyType))
+                    .Cast<ViewFamilyType>())
+                {
+                    writer.WriteLine(JsonSerializer.Serialize(new ModelDbDumpRecord
+                    {
+                        Kind = "at_vft",
+                        ElementId = vft.Id.ToLongId(),
+                        FamilyName = vft.FamilyName ?? string.Empty,
+                        TypeName = vft.Name ?? string.Empty,
+                        ViewFamilyName = vft.ViewFamily.ToString()
+                    }, DumpJsonOptions));
+                }
+            }
+            catch { }
         }
 
         private static string ComputeUnitsHash(Units units)

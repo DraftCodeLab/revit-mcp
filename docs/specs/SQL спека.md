@@ -308,9 +308,11 @@ CREATE UNIQUE INDEX ux_staged_deletes_pending
   * `param_names` (string[], optional) — ограничить выгрузку конкретными именами или префиксами (например, `["ADSK_*", "Марка"]`).
   * `include_links` (bool, default: `false`, Этап 2Б) — выгружать ли элементы загруженных связанных RVT-файлов (`RevitLinkInstance`).
   * `link_names` (string[], optional, Этап 2Б) — ограничить выгрузку связей конкретными именами файлов/экземпляров.
-  * `include_views` (bool, default: `false`, Этап 5А) — выгружать ли таблицы оформления (`views`, `sheets`, `viewports`, `schedule_instances`).
+  * `include_views` (bool, default: `false`, Этап 5А) — выгружать ли таблицы оформления (`views`, `sheets` с `title_block_type_id`/`width_mm`/`height_mm`, `viewports`, `schedule_instances`).
   * `include_geometry` (bool, default: `false`, Этап 5Б) — выгружать ли пространственные метаданные (`geometry` и `spatial_elements`).
   * `include_relations` (bool, default: `false`, Этап 5В) — выгружать ли реляционные связи (`element_relations`).
+  * `include_warnings` (bool, default: `false`) — выгружать ли предупреждения модели (`warnings`, `warning_elements`, `v_warnings`).
+  * **Справочники оформления (схема v5, выгружаются всегда):** `tag_types`, `dimension_types`, `text_note_types`, `filled_region_types`, `annotation_symbol_types`, `title_block_types`, `revisions`, `view_family_types`.
   * `force_full` (bool, default: `false`) — принудительная полная пересборка БД.
 * **Выход:** `db_revision`, `doc_key`, `db_path`, `active_view_id`, `active_view_name`, количество выгруженных `elements` / `types` / `parameters`, время выгрузки/импорта в мс, применённый скоуп.
 * **Примечание по прямому чтению `db_path`:** в описании инструмента явно указывать, что при прямом подключении к `db_path` из внешних скриптов (Python `sqlite3` для генерации Excel-отчётов и т. п.) файл следует открывать в режиме только чтения (`file:<dbPath>?mode=ro`), чтобы не блокировать последующий `sync_db`.

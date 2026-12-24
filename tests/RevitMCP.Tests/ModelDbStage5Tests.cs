@@ -420,5 +420,63 @@ namespace RevitMCP.Tests
             Assert.True(afterClean.Success, afterClean.ErrorMessage);
             Assert.Equal(0L, Convert.ToInt64(afterClean.Rows[0][0]));
         }
+
+        [Fact]
+        public void AnnotationCatalogTables_AndSheetTitleBlockDimensions_ImportAndQuery()
+        {
+            var store = new ModelDbStore(Path.Combine(_tempRoot, "db"));
+
+            string dump = WriteDumpFile(new[]
+            {
+                new ModelDbDumpRecord { Kind = "el", UniqueId = "sh-1", ElementId = 500, Category = "Листы", CategoryId = -2003100 },
+                new ModelDbDumpRecord
+                {
+                    Kind = "sh",
+                    UniqueId = "sh-1",
+                    SheetNumber = "Т-01",
+                    SheetName = "Тест",
+                    TitleBlockTypeId = 1215909,
+                    SheetWidthMm = 210.0,
+                    SheetHeightMm = 297.0
+                },
+                new ModelDbDumpRecord { Kind = "at_tag", ElementId = 1001, FamilyName = "Марка стены", TypeName = "Марка", Category = "Марки стен", BuiltInCategoryName = "OST_WallTags", IsActive = true },
+                new ModelDbDumpRecord { Kind = "at_dim", ElementId = 1002, FamilyName = "Линейный", TypeName = "ADSK_2.5", StyleType = "Linear" },
+                new ModelDbDumpRecord { Kind = "at_txt", ElementId = 1003, TypeName = "ADSK_2.5", TextSizeMm = 2.5, FontName = "ISOCPEUR", IsBold = false, IsItalic = false, Background = "Transparent" },
+                new ModelDbDumpRecord { Kind = "at_fr", ElementId = 1004, TypeName = "Сплошная серая", IsMasking = true, FgPatternName = "<Сплошная заливка>", FgColorRgb = "192,192,192" },
+                new ModelDbDumpRecord { Kind = "at_sym", ElementId = 1005, FamilyName = "Узел", TypeName = "Тип 1", Category = "Типовые аннотации", BuiltInCategoryName = "OST_GenericAnnotation", IsActive = true },
+                new ModelDbDumpRecord { Kind = "at_tb", ElementId = 1215909, FamilyName = "ADSK_ОсновнаяНадпись", TypeName = "А4К", IsActive = true },
+                new ModelDbDumpRecord { Kind = "at_rev", ElementId = 17, RevisionSequence = 1, RevisionNumber = "1", RevisionDescription = "Выпуск 1", RevisionDate = "2026-12-24", RevisionIssued = false, RevisionIssuedTo = "", RevisionIssuedBy = "", RevisionVisibility = "CloudAndTagVisible" },
+                new ModelDbDumpRecord { Kind = "at_vft", ElementId = 1008, FamilyName = "Разрез", TypeName = "Разрез здания", ViewFamilyName = "Section" }
+            });
+
+            SyncDbResult sync = store.ImportDump(CreatePluginResult("doc-cat", dump, includeViews: true));
+            Assert.True(sync.Success, sync.ErrorMessage);
+
+            var qTxt = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT type_id, text_size_mm, font_name FROM text_note_types;" });
+            Assert.True(qTxt.Success, qTxt.ErrorMessage);
+            Assert.Equal(1, qTxt.RowCount);
+            Assert.Equal(1003L, Convert.ToInt64(qTxt.Rows[0][0]));
+            Assert.Equal(2.5, Convert.ToDouble(qTxt.Rows[0][1]));
+
+            var qTag = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT type_id FROM tag_types WHERE built_in_category = 'OST_WallTags';" });
+            Assert.True(qTag.Success && qTag.RowCount == 1);
+
+            var qFr = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT fg_color_rgb, is_masking FROM filled_region_types WHERE type_id = 1004;" });
+            Assert.True(qFr.Success && qFr.RowCount == 1);
+            Assert.Equal("192,192,192", qFr.Rows[0][0]);
+
+            var qSh = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT title_block_type_id, width_mm, height_mm FROM sheets WHERE sheet_number = 'Т-01';" });
+            Assert.True(qSh.Success && qSh.RowCount == 1);
+            Assert.Equal(1215909L, Convert.ToInt64(qSh.Rows[0][0]));
+            Assert.Equal(210.0, Convert.ToDouble(qSh.Rows[0][1]));
+            Assert.Equal(297.0, Convert.ToDouble(qSh.Rows[0][2]));
+
+            var qRev = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT revision_id FROM revisions WHERE issued = 0;" });
+            Assert.True(qRev.Success && qRev.RowCount == 1);
+            Assert.Equal(17L, Convert.ToInt64(qRev.Rows[0][0]));
+
+            var qVft = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT type_id FROM view_family_types WHERE view_family = 'Section';" });
+            Assert.True(qVft.Success && qVft.RowCount == 1);
+        }
     }
 }
