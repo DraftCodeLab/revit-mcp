@@ -79,8 +79,9 @@ namespace RevitMCP.Cli.Mcp.Tools
             "Use documentTitle to target a non-active document; open with activate=true to bring the opened document to the foreground. " +
             "Before 'open', call inspect_model_file: it checks the saved release (opening an older model is refused unless allowUpgrade=true — upgrading is a last resort requiring explicit user consent) " +
             "and worksharingRole ('non_workshared', 'central', 'local'). " +
-            "For a workshared CENTRAL model, pass createLocal=true (with optional localPath) to create and open a local copy, or detachMode ('preserve_worksets'/'discard_worksets') for an isolated detached copy; " +
+            "For a workshared CENTRAL model, pass createLocal=true to create and open a local copy in Revit's configured local files directory (Revit.ini [Directories] ProjectPath; reuses an already-open local copy if present), or detachMode ('preserve_worksets'/'discard_worksets') for an isolated detached copy; " +
             "direct opening of a central model is refused by default unless allowDirectCentralOpen=true. " +
+            "If a local copy (worksharingRole='local') is ALREADY open in Revit, work, edit, and 'save' directly in it — NEVER reopen the central file or create another local copy. " +
             "In a workshared local copy, 'save' saves only the local file, while 'sync_with_central' pushes changes to central and relinquishes worksets (call 'sync_with_central' only when the user asks).";
         public object InputSchema => new
         {
@@ -163,12 +164,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 createLocal = new
                 {
                     type = "boolean",
-                    description = "For 'open' on a workshared central model: create a new local copy via WorksharingUtils.CreateNewLocal and open that local copy (default false). Supports both local 'save' and 'sync_with_central'. Cannot be combined with detachMode."
-                },
-                localPath = new
-                {
-                    type = "string",
-                    description = "Optional destination .rvt file path when createLocal=true. If omitted, a non-colliding '<ModelName>_<User>.rvt' file is created in the user's Documents folder. Fails with LOCAL_FILE_EXISTS if an explicit localPath already exists."
+                    description = "For 'open' on a workshared central model: create a new local copy in Revit's configured local files folder (Revit.ini [Directories] ProjectPath) via WorksharingUtils.CreateNewLocal and open it (default false). If a local copy of that central model is already open in Revit, activates it instead of creating a duplicate. Supports both local 'save' and 'sync_with_central'. Cannot be combined with detachMode."
                 },
                 allowDirectCentralOpen = new
                 {

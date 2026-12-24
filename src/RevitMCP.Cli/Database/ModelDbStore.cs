@@ -913,6 +913,7 @@ namespace RevitMCP.Cli.Database
                             UpsertMeta(conn, tx, "doc_path", pluginResult.DocPath ?? string.Empty);
                             UpsertMeta(conn, tx, "revit_version", pluginResult.RevitVersion ?? string.Empty);
                             UpsertMeta(conn, tx, "is_workshared", pluginResult.IsWorkshared ? "1" : "0");
+                            UpsertMeta(conn, tx, "worksharing_role", pluginResult.WorksharingRole ?? "non_workshared");
                             UpsertMeta(conn, tx, "synced_at_utc", syncedAtUtc);
                             UpsertMeta(conn, tx, "db_revision", dbRevision.ToString(CultureInfo.InvariantCulture));
                             if (pluginResult.ActiveViewId.HasValue)
@@ -962,6 +963,7 @@ namespace RevitMCP.Cli.Database
                         DocPath = pluginResult.DocPath ?? string.Empty,
                         RevitVersion = pluginResult.RevitVersion ?? string.Empty,
                         IsWorkshared = pluginResult.IsWorkshared,
+                        WorksharingRole = pluginResult.WorksharingRole ?? "non_workshared",
                         ActiveViewId = pluginResult.ActiveViewId,
                         ActiveViewName = pluginResult.ActiveViewName,
                         DbPath = dbPath,

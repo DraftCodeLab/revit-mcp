@@ -99,6 +99,9 @@ namespace RevitMCP.Shared.Commands
         [JsonPropertyName("isWorkshared")]
         public bool IsWorkshared { get; set; }
 
+        [JsonPropertyName("worksharingRole")]
+        public string WorksharingRole { get; set; } = "non_workshared";
+
         [JsonPropertyName("activeViewId")]
         public long? ActiveViewId { get; set; }
 
@@ -244,6 +247,9 @@ namespace RevitMCP.Shared.Commands
 
         [JsonPropertyName("isWorkshared")]
         public bool IsWorkshared { get; set; }
+
+        [JsonPropertyName("worksharingRole")]
+        public string WorksharingRole { get; set; } = "non_workshared";
 
         [JsonPropertyName("activeViewId")]
         public long? ActiveViewId { get; set; }

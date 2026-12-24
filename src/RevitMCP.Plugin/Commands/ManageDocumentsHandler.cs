@@ -145,7 +145,6 @@ namespace RevitMCP.Plugin.Commands
 
             // Opening a file that is already open would fail or reload it. Treat the call as
             // activation instead, so switching back to a background document is a single step.
-            // Skip this shortcut when createLocal=true so a fresh local copy is created instead of activating the central file.
             if (!createLocal)
             {
                 Document? alreadyOpen = app.Application.Documents
@@ -169,6 +168,32 @@ namespace RevitMCP.Plugin.Commands
                     result.Message = isActive
                         ? $"Document '{alreadyOpen.Title}' is already open and active."
                         : $"Document '{alreadyOpen.Title}' is already open.";
+                    return;
+                }
+            }
+            else
+            {
+                // If a local copy of this central model is ALREADY open in Revit, reuse and activate it
+                // instead of creating another duplicate local copy on disk.
+                Document? alreadyOpenLocal = FindOpenLocalCopyOfCentral(app, fullPath);
+                if (alreadyOpenLocal != null)
+                {
+                    if (activate && !TryActivateDocument(app, alreadyOpenLocal, out string? activationError))
+                    {
+                        result.Success = false;
+                        result.ErrorCode = "ACTIVATION_FAILED";
+                        result.Message = $"Local copy '{alreadyOpenLocal.Title}' is already open but could not be activated: {activationError}";
+                        return;
+                    }
+
+                    var currentActive = app.ActiveUIDocument?.Document;
+                    bool isActive = SameDocument(alreadyOpenLocal, currentActive);
+                    result.ActiveDocument = ToDocumentInfo(alreadyOpenLocal, isActive);
+                    result.LocalCopyPath = alreadyOpenLocal.PathName;
+                    result.Success = true;
+                    result.Message = isActive
+                        ? $"Local copy '{alreadyOpenLocal.Title}' ('{alreadyOpenLocal.PathName}') of this central model is already open and active. Work and edit directly in it (use 'save' for local saves; 'sync_with_central' only when the user asks); do not create another local copy."
+                        : $"Local copy '{alreadyOpenLocal.Title}' ('{alreadyOpenLocal.PathName}') of this central model is already open. Work directly in it instead of creating another local copy.";
                     return;
                 }
             }
@@ -238,7 +263,7 @@ namespace RevitMCP.Plugin.Commands
                 result.ErrorCode = "CENTRAL_MODEL_REQUIRES_MODE";
                 result.Message =
                     $"'{fullPath}' is a workshared CENTRAL model. Opening a central model directly is unsafe for team workflows. " +
-                    "Pass createLocal=true (with optional localPath) to create and open a local copy that supports both local 'save' and 'sync_with_central', " +
+                    "Pass createLocal=true to create and open a local copy in Revit's configured local files directory (supports both local 'save' and 'sync_with_central'), " +
                     "or pass detachMode='preserve_worksets'/'discard_worksets' for a detached copy. " +
                     "Set allowDirectCentralOpen=true ONLY if the user explicitly asked to open the central file directly.";
                 return;
@@ -263,20 +288,13 @@ namespace RevitMCP.Plugin.Commands
                 string localTargetPath;
                 try
                 {
-                    localTargetPath = ResolveLocalCopyPath(app, fullPath, request.LocalPath, out string? localPathError);
-                    if (localPathError != null)
-                    {
-                        result.Success = false;
-                        result.ErrorCode = "LOCAL_FILE_EXISTS";
-                        result.Message = localPathError;
-                        return;
-                    }
+                    localTargetPath = ResolveLocalCopyPath(app, fullPath);
                 }
                 catch (Exception ex)
                 {
                     result.Success = false;
                     result.ErrorCode = "INVALID_LOCAL_PATH";
-                    result.Message = $"Failed to resolve localPath: {ex.Message}";
+                    result.Message = $"Failed to resolve Revit local files directory: {ex.Message}";
                     return;
                 }
 
@@ -1279,43 +1297,73 @@ namespace RevitMCP.Plugin.Commands
             }
         }
 
+        private static Document? FindOpenLocalCopyOfCentral(UIApplication app, string centralFullPath)
+        {
+            foreach (Document doc in app.Application.Documents)
+            {
+                if (doc.IsLinked || !doc.IsWorkshared)
+                {
+                    continue;
+                }
+
+                bool isDetached = false;
+                try { isDetached = doc.IsDetached; } catch { }
+                if (isDetached)
+                {
+                    continue;
+                }
+
+                ModelPath? centralMp = TryGetCentralModelPath(doc);
+                if (centralMp == null || centralMp.Empty)
+                {
+                    continue;
+                }
+
+                string? docCentralPath = null;
+                try { docCentralPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(centralMp); } catch { }
+                if (string.IsNullOrWhiteSpace(docCentralPath))
+                {
+                    continue;
+                }
+
+                if (!RevitFileInfoReader.PathsEqual(docCentralPath!, centralFullPath))
+                {
+                    continue;
+                }
+
+                // Ensure it is a local copy, not the central model itself.
+                if (!string.IsNullOrWhiteSpace(doc.PathName) &&
+                    !RevitFileInfoReader.PathsEqual(doc.PathName, docCentralPath!))
+                {
+                    return doc;
+                }
+            }
+
+            return null;
+        }
+
         private static string ResolveLocalCopyPath(
             UIApplication app,
-            string centralFullPath,
-            string? requestedLocalPath,
-            out string? error)
+            string centralFullPath)
         {
-            error = null;
+            // Always use Revit's own configured "Default path for user files" ([Directories] -> ProjectPath in Revit.ini).
+            string? userDataFolder = null;
+            string? revitVersion = null;
+            try { userDataFolder = app.Application.CurrentUsersDataFolderPath; } catch { }
+            try { revitVersion = app.Application.VersionNumber; } catch { }
 
-            if (!string.IsNullOrWhiteSpace(requestedLocalPath))
+            string? baseDir = RevitIniPaths.TryReadRevitLocalFilesDirectory(userDataFolder, revitVersion);
+            if (string.IsNullOrWhiteSpace(baseDir))
             {
-                string explicitPath = Path.GetFullPath(requestedLocalPath!);
-                if (!string.Equals(Path.GetExtension(explicitPath), ".rvt", StringComparison.OrdinalIgnoreCase))
-                {
-                    explicitPath = Path.ChangeExtension(explicitPath, ".rvt");
-                }
-
-                if (File.Exists(explicitPath))
-                {
-                    error = $"Target localPath already exists: '{explicitPath}'. Pass a new localPath or omit localPath to auto-generate a non-colliding local copy filename.";
-                    return explicitPath;
-                }
-
-                string? explicitDir = Path.GetDirectoryName(explicitPath);
-                if (!string.IsNullOrEmpty(explicitDir) && !Directory.Exists(explicitDir))
-                {
-                    Directory.CreateDirectory(explicitDir);
-                }
-
-                return explicitPath;
+                baseDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             }
 
-            string baseDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            if (string.IsNullOrWhiteSpace(baseDir) || !Directory.Exists(baseDir))
+            if (string.IsNullOrWhiteSpace(baseDir))
             {
                 baseDir = McpStorageContext.ScratchDirectory;
-                Directory.CreateDirectory(baseDir);
             }
+
+            Directory.CreateDirectory(baseDir!);
 
             string baseName = Path.GetFileNameWithoutExtension(centralFullPath);
             if (string.IsNullOrWhiteSpace(baseName))
@@ -1333,19 +1381,19 @@ namespace RevitMCP.Plugin.Commands
             string safeUser = SanitizeFileNameSegment(rawUser, "user");
             string safeBase = SanitizeFileNameSegment(baseName, "Model");
 
-            string candidate = Path.Combine(baseDir, $"{safeBase}_{safeUser}.rvt");
+            string candidate = Path.Combine(baseDir!, $"{safeBase}_{safeUser}.rvt");
             if (!File.Exists(candidate))
             {
                 return candidate;
             }
 
-            string stamped = Path.Combine(baseDir, $"{safeBase}_{safeUser}_{DateTime.Now:yyyyMMdd_HHmmss}.rvt");
+            string stamped = Path.Combine(baseDir!, $"{safeBase}_{safeUser}_{DateTime.Now:yyyyMMdd_HHmmss}.rvt");
             if (!File.Exists(stamped))
             {
                 return stamped;
             }
 
-            return Path.Combine(baseDir, $"{safeBase}_{safeUser}_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.rvt");
+            return Path.Combine(baseDir!, $"{safeBase}_{safeUser}_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.rvt");
         }
 
         private static string SanitizeFileNameSegment(string value, string fallback)
@@ -1369,6 +1417,45 @@ namespace RevitMCP.Plugin.Commands
             {
                 return null;
             }
+        }
+
+        internal static string ResolveWorksharingRole(Document doc, string? fallbackPath = null)
+        {
+            if (doc == null || !doc.IsWorkshared)
+            {
+                return "non_workshared";
+            }
+
+            bool isDetached = false;
+            try { isDetached = doc.IsDetached; } catch { }
+            if (isDetached)
+            {
+                return "detached";
+            }
+
+            string docPath = string.IsNullOrWhiteSpace(doc.PathName) ? (fallbackPath ?? string.Empty) : doc.PathName;
+            string? centralModelPath = null;
+            ModelPath? centralMp = TryGetCentralModelPath(doc);
+            if (centralMp != null && !centralMp.Empty)
+            {
+                try
+                {
+                    centralModelPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(centralMp);
+                }
+                catch
+                {
+                    centralModelPath = null;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(centralModelPath) && !string.IsNullOrWhiteSpace(docPath))
+            {
+                return RevitFileInfoReader.PathsEqual(docPath, centralModelPath!)
+                    ? "central"
+                    : "local";
+            }
+
+            return "workshared_unknown";
         }
 
         private static DocumentInfo ToDocumentInfo(Document? doc, bool isActive, string? fallbackPath = null)

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -175,10 +176,11 @@ namespace RevitMCP.Tests
             var props = schema["properties"]!.AsObject();
 
             Assert.NotNull(props["createLocal"]);
-            Assert.NotNull(props["localPath"]);
+            Assert.Null(props["localPath"]);
             Assert.NotNull(props["allowDirectCentralOpen"]);
             Assert.Contains("createLocal", tool.Description, StringComparison.Ordinal);
             Assert.Contains("sync_with_central", tool.Description, StringComparison.Ordinal);
+            Assert.Contains("Revit.ini", tool.Description, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -223,6 +225,44 @@ namespace RevitMCP.Tests
             Assert.Contains("createLocal=true", instructions, StringComparison.Ordinal);
             Assert.Contains("sync_with_central", instructions, StringComparison.Ordinal);
             Assert.Contains("CENTRAL_MODEL_REQUIRES_MODE", instructions, StringComparison.Ordinal);
+            Assert.Contains("worksharingRole='local'", instructions, StringComparison.Ordinal);
+            Assert.Contains("Revit.ini", instructions, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void RevitIniPaths_ReadsProjectPathWithUtf16AndEnvExpansion()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "RevitMCP_IniTests_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                string utf16Ini = Path.Combine(tempDir, "Revit_utf16.ini");
+                File.WriteAllText(
+                    utf16Ini,
+                    "[Revit.ini]\r\n[Directories]\r\nProjectPath=C:\\Users\\Test\\RVTLocal\\\r\n[Recent File List]\r\nFile1=foo.rvt\r\n",
+                    Encoding.Unicode);
+
+                Assert.Equal(Path.GetFullPath("C:\\Users\\Test\\RVTLocal\\"), RevitMCP.Shared.ModelFiles.RevitIniPaths.TryReadProjectPathFromIni(utf16Ini));
+
+                string envIni = Path.Combine(tempDir, "Revit_env.ini");
+                File.WriteAllText(
+                    envIni,
+                    "[Directories]\r\nProjectPath=%USERPROFILE%\\Documents\\RevitLocals\r\n",
+                    Encoding.UTF8);
+
+                string expectedEnv = Path.GetFullPath(Environment.ExpandEnvironmentVariables("%USERPROFILE%\\Documents\\RevitLocals"));
+                Assert.Equal(expectedEnv, RevitMCP.Shared.ModelFiles.RevitIniPaths.TryReadProjectPathFromIni(envIni));
+
+                string emptyIni = Path.Combine(tempDir, "Revit_empty.ini");
+                File.WriteAllText(emptyIni, "[Directories]\r\nProjectPath=\r\n", Encoding.Unicode);
+                Assert.Null(RevitMCP.Shared.ModelFiles.RevitIniPaths.TryReadProjectPathFromIni(emptyIni));
+
+                Assert.Null(RevitMCP.Shared.ModelFiles.RevitIniPaths.TryReadProjectPathFromIni(Path.Combine(tempDir, "missing.ini")));
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
         }
     }
 }

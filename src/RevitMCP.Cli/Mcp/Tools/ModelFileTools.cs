@@ -147,8 +147,7 @@ namespace RevitMCP.Cli.Mcp.Tools
             {
                 if (string.Equals(info.WorksharingRole, "central", StringComparison.OrdinalIgnoreCase))
                 {
-                    message += " Worksharing: this file is a CENTRAL model. Open it with createLocal=true (to work in a local copy " +
-                               "that supports both local 'save' and 'sync_with_central') or detachMode='preserve_worksets'/'discard_worksets' " +
+                    message += " Worksharing: this file is a CENTRAL model. Open it with createLocal=true (creates a local copy in Revit's configured local files folder, or activates an already-open local copy) or detachMode='preserve_worksets'/'discard_worksets' " +
                                "(for isolated work); avoid opening the central file directly.";
                 }
                 else if (string.Equals(info.WorksharingRole, "local", StringComparison.OrdinalIgnoreCase))

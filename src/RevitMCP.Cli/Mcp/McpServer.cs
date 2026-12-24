@@ -105,12 +105,12 @@ namespace RevitMCP.Cli.Mcp
             "call launch_revit with that release first when it is installed but not running. If the release is not " +
             "installed, tell the user which release the model needs and which are installed instead of opening it " +
             "elsewhere.\n" +
-            "Workshared models: never open a workshared CENTRAL model directly unless the user explicitly asked for it " +
+            "Workshared models: if a workshared LOCAL copy (worksharingRole='local') is ALREADY open in Revit, work, edit, and 'save' directly in that open document — " +
+            "NEVER reopen the central model or create another local copy. The ONLY restriction in a local copy is: never call 'sync_with_central' unless the user explicitly asks to synchronize. " +
+            "When opening a workshared CENTRAL model that is not yet open as a local copy, never open it directly unless the user explicitly asked for it " +
             "(manage_documents 'open' refuses direct central open by default with CENTRAL_MODEL_REQUIRES_MODE). " +
-            "Instead, pass createLocal=true (and optional localPath) to create and open a local copy, or detachMode " +
-            "('preserve_worksets'/'discard_worksets') for isolated work. In a local copy of a workshared model, " +
-            "action 'save' saves only the local file, whereas 'sync_with_central' pushes changes to central and " +
-            "relinquishes borrowed elements — call 'sync_with_central' only when the user explicitly asks to synchronize.\n" +
+            "Instead, pass createLocal=true (saves automatically to Revit's configured local files directory from Revit.ini, and reuses an already-open local copy if present), or detachMode " +
+            "('preserve_worksets'/'discard_worksets') for isolated work. In a local copy, 'save' saves only the local file, whereas 'sync_with_central' pushes changes to central and relinquishes borrowed elements.\n" +
             "Upgrading a model to a newer Revit is a last resort, not a convenience: it rewrites the file format and " +
             "cannot be undone once the model is saved, and it locks out colleagues on the older release. Only upgrade " +
             "when the user explicitly asked for it in this conversation and no matching release can be used. Never " +
