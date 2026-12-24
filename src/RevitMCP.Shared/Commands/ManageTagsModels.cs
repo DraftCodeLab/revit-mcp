@@ -103,6 +103,7 @@ namespace RevitMCP.Shared.Commands
     {
         public long ElementId { get; set; }
         public long? TagId { get; set; }
+        public string? TagText { get; set; }
         public bool Success { get; set; }
         public bool Skipped { get; set; }
         public string? Message { get; set; }

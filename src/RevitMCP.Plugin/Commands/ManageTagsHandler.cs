@@ -260,6 +260,35 @@ namespace RevitMCP.Plugin.Commands
                     doc.Regenerate();
                     result.StaggeredCount = AutoStaggerTags(doc, view, createdTags, request.StaggerStepMm);
                 }
+                else if (createdTags.Count > 0)
+                {
+                    doc.Regenerate();
+                }
+
+                // Populate actual TagText after regeneration so agent immediately sees '?' or blank tags without PNG export
+                int blankOrQuestionTags = 0;
+                foreach (TagOperationItemResult item in items)
+                {
+                    if (!item.Success || !item.TagId.HasValue) continue;
+                    Element? tagEl = doc.GetElement(ElementIdExtensions.FromLongId(item.TagId.Value));
+                    string? text = TryGetTagDisplayText(tagEl);
+                    item.TagText = text;
+                    if (string.IsNullOrWhiteSpace(text) || text!.Trim() == "?")
+                    {
+                        blankOrQuestionTags++;
+                    }
+                }
+
+                if (blankOrQuestionTags > 0)
+                {
+                    warnings.Add(new WarningRecord
+                    {
+                        Severity = "Warning",
+                        Message = $"{blankOrQuestionTags} created tag(s) display '?' or empty text (this tag family reads a blank/different parameter). " +
+                                  "DO NOT edit tag .rfa families (Revit API cannot edit Tag Labels) and DO NOT invent/overwrite model element parameters unless the user explicitly asked for it. " +
+                                  "Either pick another matching tagTypeId from SQL table tag_types, or report the blank parameter to the user."
+                    });
+                }
 
                 tx.Commit();
                 warnings.AddRange(failureHandler.CapturedWarnings);
@@ -518,6 +547,20 @@ namespace RevitMCP.Plugin.Commands
             }
 
             return FindFirstTagSymbolOfCategory(doc, BuiltInCategory.OST_MultiCategoryTags);
+        }
+
+        private static string? TryGetTagDisplayText(Element? tagEl)
+        {
+            if (tagEl == null) return null;
+            try
+            {
+                if (tagEl is IndependentTag it) return it.TagText;
+                if (tagEl is RoomTag rt) return rt.TagText;
+                if (tagEl is SpaceTag st) return st.TagText;
+                if (tagEl is AreaTag at) return at.TagText;
+            }
+            catch { }
+            return null;
         }
 
         private static FamilySymbol? FindFirstTagSymbolOfCategory(Document doc, BuiltInCategory tagCategory)

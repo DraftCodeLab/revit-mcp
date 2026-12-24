@@ -393,7 +393,11 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class VisualOverrideTool : IMcpTool
     {
         public string Name => "visual_override";
-        public string Description => "Control view graphics, element visibility, colors, transparency, and rebar 3D solid mode. Defaults to the active view (pass viewId to target another). Actions: 'override_graphics' (color, transparency 0..100, halftone), 'reset_graphics', 'isolate' (temporary isolate), 'hide', 'unhide', 'reset_isolate' (alias 'reset_temporary_isolate' — clears the whole view's temporary hide/isolate mode, ignores elementIds), 'set_rebar_presentation' (solidIn3D, unobscuredInView). elementIds is required for every action except reset_isolate/reset_temporary_isolate.";
+        public string Description =>
+            "Control view visibility/graphics (VV), view properties, and element overrides. Defaults to the active view (pass viewId to target another). " +
+            "View-level actions: 'inspect_view' (read scale, displayStyle, detailLevel, discipline, viewTemplate, hidden categories, RevitLinkType visibility), " +
+            "'configure_view' (set scale, displayStyle, detailLevel, discipline, viewTemplate/detachViewTemplate, hideCategories/showCategories for model/annotation/import categories, categoryOverrides, hideLinkTypes/showLinkTypes for VV Revit Links TYPE visibility, worksetVisibility, and viewParameters in 1 transaction). " +
+            "Element-level actions: 'override_graphics', 'reset_graphics', 'isolate', 'hide', 'unhide', 'reset_isolate', 'set_rebar_presentation'.";
         public object InputSchema => new
         {
             type = "object",
@@ -412,8 +416,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                 action = new
                 {
                     type = "string",
-                    description = "Graphic action to execute.",
-                    @enum = new[] { "override_graphics", "reset_graphics", "isolate", "hide", "unhide", "reset_isolate", "reset_temporary_isolate", "set_rebar_presentation" }
+                    description = "Graphic/visibility action to execute.",
+                    @enum = new[] { "override_graphics", "reset_graphics", "isolate", "hide", "unhide", "reset_isolate", "reset_temporary_isolate", "set_rebar_presentation", "inspect_view", "configure_view" }
                 },
                 elementIds = new
                 {
@@ -457,6 +461,74 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "boolean",
                     description = "For Rebar: display unobscured (visible through host concrete)."
+                },
+                scale = new
+                {
+                    type = "integer",
+                    description = "For 'configure_view': view scale denominator (e.g. 50 for 1:50, 100 for 1:100)."
+                },
+                displayStyle = new
+                {
+                    type = "string",
+                    description = "For 'configure_view': 'Wireframe', 'HiddenLine' (or 'HLR'), 'Shading', 'ShadingWithEdges', 'ConsistentColors' (or 'FlatColors'), or 'Realistic'.",
+                    @enum = new[] { "Wireframe", "HiddenLine", "HLR", "Shading", "ShadingWithEdges", "ConsistentColors", "FlatColors", "Realistic" }
+                },
+                detailLevel = new
+                {
+                    type = "string",
+                    description = "For 'configure_view': 'Coarse', 'Medium', or 'Fine'.",
+                    @enum = new[] { "Coarse", "Medium", "Fine" }
+                },
+                discipline = new
+                {
+                    type = "string",
+                    description = "For 'configure_view': 'Architectural', 'Structural', 'Mechanical', 'Electrical', 'Plumbing', or 'Coordination'.",
+                    @enum = new[] { "Architectural", "Structural", "Mechanical", "Electrical", "Plumbing", "Coordination" }
+                },
+                viewTemplateId = new { type = "integer", description = "For 'configure_view': ViewTemplate ID to apply." },
+                viewTemplateName = new { type = "string", description = "For 'configure_view': ViewTemplate name to apply (fuzzy match)." },
+                detachViewTemplate = new { type = "boolean", description = "For 'configure_view': detach current ViewTemplate (set to None) before applying overrides." },
+                hideCategories = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "For 'configure_view': categories to hide in VV (model, annotation, analytical, or import — localized name, English name, or OST_* e.g. ['Levels', 'Grids', 'OST_SectionBox'])."
+                },
+                showCategories = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "For 'configure_view': categories to show in VV."
+                },
+                categoryOverrides = new
+                {
+                    type = "array",
+                    items = new { type = "object" },
+                    description = "For 'configure_view': per-category VV overrides [{ category, visible?, color?, lineColor?, lineWeight?, transparency?, halftone?, reset? }]."
+                },
+                hideLinkTypes = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "For 'configure_view': RevitLinkType names or IDs to hide in VV -> Revit Links (hides the link TYPE on this view)."
+                },
+                showLinkTypes = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "For 'configure_view': RevitLinkType names or IDs to show in VV -> Revit Links."
+                },
+                worksetVisibility = new
+                {
+                    type = "array",
+                    items = new { type = "object" },
+                    description = "For 'configure_view': workset visibility overrides [{ worksetName, visibility: 'Show'|'Hide'|'UseGlobalSetting' }]."
+                },
+                viewParameters = new
+                {
+                    type = "array",
+                    items = new { type = "object" },
+                    description = "For 'configure_view': view parameters to set [{ name, value }] (e.g. Title on Sheet, custom browser grouping parameters)."
                 }
             },
             required = new[] { "actionSummary", "action" }

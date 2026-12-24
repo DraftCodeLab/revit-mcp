@@ -124,6 +124,7 @@ namespace RevitMCP.Cli.Mcp
             "App.Application.NewProjectDocument(...) or NewFamilyDocument(...) and then call context.UseDocument(doc) " +
             "before WithTransaction.\n" +
             "If a tool's parameters are unclear, call describe_tool with name or names to get its exact schema.\n" +
+            "STRICT DOCUMENTATION SAFETY RULE: When tagging, dimensioning, or composing views/sheets, NEVER edit loaded .rfa tag/annotation families (Revit API cannot edit Tag Labels anyway) and NEVER invent or overwrite model element parameter values just to make tags or schedules non-empty, unless the user explicitly asked to edit those parameters or families. If a tag displays '?' or blank text, switch to another suitable loaded tagTypeId from SQL table tag_types or report the blank parameter to the user.\n" +
             "Document lifecycle calls (open, close, save, sync) belong in manage_documents, never inside an open " +
             "transaction or transaction group: Revit forbids them there. Creating a document is allowed in manage_documents " +
             "and, without an open transaction, in execute_csharp.\n" +
