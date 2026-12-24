@@ -132,8 +132,8 @@ namespace RevitMCP.Cli.Mcp.Tools
     {
         public string Name => "manage_sheets";
         public string Description =>
-            "Create and compose Revit sheets and views: create_sheet, place_viewport, place_schedule, move_viewport, align_viewports, duplicate_view, set_crop, create_section, create_callout, inspect. " +
-            "BATCH TIPS (1 call instead of many): pass viewports[] directly to create_sheet (or place_viewport) to place all views in 1 transaction with workAreaMm & center/next_free auto-layout; pass cropMinMm/cropMaxMm (or elementIds) directly to duplicate_view to duplicate+crop in 1 call; pass moves[] to move_viewport to reposition multiple viewports in 1 transaction.";
+            "Create and compose Revit sheets and views: create_sheet, place_viewport, place_schedule, move_viewport, align_viewports, duplicate_view, set_crop, create_section, create_callout, create_3d_view, set_3d_view, inspect. " +
+            "BATCH & 3D TIPS: pass viewports[] directly to create_sheet/place_viewport for 1-call layout with workAreaMm & next_free; pass cropMinMm/cropMaxMm (or elementIds) to duplicate_view for 1-call duplicate+crop; pass moves[] to move_viewport; use create_3d_view/set_3d_view with sectionBox (elementIds+marginMm or min/max), cameraPreset ('iso_ne'|'iso_nw'|'iso_se'|'iso_sw'|'front'|'back'|'left'|'right'|'top') or eyeMm/targetMm, and lockOrientation=true (required before placing tags on 3D views).";
 
         public object InputSchema => new
         {
@@ -145,8 +145,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                 action = new
                 {
                     type = "string",
-                    description = "'inspect', 'create_sheet', 'place_viewport', 'place_schedule', 'move_viewport', 'align_viewports', 'duplicate_view', 'set_crop', 'create_section', or 'create_callout'.",
-                    @enum = new[] { "inspect", "create_sheet", "place_viewport", "place_schedule", "move_viewport", "align_viewports", "duplicate_view", "set_crop", "create_section", "create_callout" }
+                    description = "'inspect', 'create_sheet', 'place_viewport', 'place_schedule', 'move_viewport', 'align_viewports', 'duplicate_view', 'set_crop', 'create_section', 'create_callout', 'create_3d_view', or 'set_3d_view'.",
+                    @enum = new[] { "inspect", "create_sheet", "place_viewport", "place_schedule", "move_viewport", "align_viewports", "duplicate_view", "set_crop", "create_section", "create_callout", "create_3d_view", "set_3d_view" }
                 },
                 sheetId = new { type = "integer", description = "Target sheet ID." },
                 sheetNumber = new { type = "string", description = "Sheet number (for creation or lookup)." },
@@ -184,7 +184,17 @@ namespace RevitMCP.Cli.Mcp.Tools
                 flipDirection = new { type = "boolean", description = "Flip section viewing direction (default false)." },
                 asDetail = new { type = "boolean", description = "Create Detail view instead of Section for 'create_section' (default false)." },
                 viewFamilyTypeId = new { type = "integer", description = "Optional ViewFamilyType ID." },
-                viewFamilyTypeName = new { type = "string", description = "Optional ViewFamilyType name." }
+                viewFamilyTypeName = new { type = "string", description = "Optional ViewFamilyType name." },
+                isPerspective = new { type = "boolean", description = "Create perspective 3D view instead of isometric for 'create_3d_view' (default false)." },
+                lockOrientation = new { type = "boolean", description = "Lock (true) or unlock (false) 3D view orientation. Required (true) in Revit before placing tags on a 3D view." },
+                sectionBoxActive = new { type = "boolean", description = "Enable or disable 3D SectionBox." },
+                sectionBoxMinMm = new { type = "object", description = "{ x, y, z } 3D SectionBox min corner in mm." },
+                sectionBoxMaxMm = new { type = "object", description = "{ x, y, z } 3D SectionBox max corner in mm." },
+                cameraPreset = new { type = "string", description = "3D camera preset: 'iso_ne', 'iso_nw', 'iso_se', 'iso_sw', 'front', 'back', 'left', 'right', or 'top'.", @enum = new[] { "iso_ne", "iso_nw", "iso_se", "iso_sw", "front", "back", "left", "right", "top" } },
+                eyeMm = new { type = "object", description = "{ x, y, z } custom 3D camera eye position in mm." },
+                targetMm = new { type = "object", description = "{ x, y, z } custom 3D camera target position in mm." },
+                upDirection = new { type = "object", description = "Optional { x, y, z } 3D camera up vector (auto-orthogonalized against forward)." },
+                workPlaneElevationMm = new { type = "number", description = "Optional horizontal SketchPlane elevation Z in mm for 3D view dimensions." }
             },
             required = new[] { "actionSummary", "action" }
         };

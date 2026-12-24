@@ -181,5 +181,26 @@ namespace RevitMCP.Tests
             UvPointMm c2 = SheetLayoutMath.FindViewportCenter(tinyArea, occupied, 80, 80, "next_free");
             Assert.False(SheetLayoutMath.CollidesWithAny(c2.U - 40, c2.V - 40, c2.U + 40, c2.V + 40, occupied, gapMm: 0.5));
         }
+
+        [Fact]
+        public void View3DMath_PresetsAndEyeTarget_ProduceOrthonormalVectors()
+        {
+            foreach (string preset in new[] { "iso_ne", "iso_nw", "iso_se", "iso_sw", "front", "back", "left", "right", "top" })
+            {
+                var cam = View3DMath.BuildFromPreset(preset, 3000, 2000, 1500, 8000);
+                double fLen = Math.Sqrt(cam.ForwardX * cam.ForwardX + cam.ForwardY * cam.ForwardY + cam.ForwardZ * cam.ForwardZ);
+                double uLen = Math.Sqrt(cam.UpX * cam.UpX + cam.UpY * cam.UpY + cam.UpZ * cam.UpZ);
+                double dot = cam.ForwardX * cam.UpX + cam.ForwardY * cam.UpY + cam.ForwardZ * cam.UpZ;
+
+                Assert.InRange(fLen, 0.9999, 1.0001);
+                Assert.InRange(uLen, 0.9999, 1.0001);
+                Assert.InRange(Math.Abs(dot), 0.0, 1e-6);
+            }
+
+            // Custom eye/target with non-orthogonal up vector is auto-orthogonalized
+            var custom = View3DMath.BuildFromEyeAndTarget(10000, 10000, 8000, 0, 0, 0, 0, 0, 1);
+            double customDot = custom.ForwardX * custom.UpX + custom.ForwardY * custom.UpY + custom.ForwardZ * custom.UpZ;
+            Assert.InRange(Math.Abs(customDot), 0.0, 1e-6);
+        }
     }
 }

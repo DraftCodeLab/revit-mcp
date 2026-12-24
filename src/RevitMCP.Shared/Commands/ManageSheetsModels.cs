@@ -8,7 +8,7 @@ namespace RevitMCP.Shared.Commands
         /// <summary>
         /// 'inspect' | 'create_sheet' | 'place_viewport' | 'place_schedule' |
         /// 'move_viewport' | 'align_viewports' | 'duplicate_view' | 'set_crop' |
-        /// 'create_section' | 'create_callout'.
+        /// 'create_section' | 'create_callout' | 'create_3d_view' | 'set_3d_view'.
         /// </summary>
         public string Action { get; set; } = "inspect";
 
@@ -82,6 +82,28 @@ namespace RevitMCP.Shared.Commands
         public long? ViewFamilyTypeId { get; set; }
         public string? ViewFamilyTypeName { get; set; }
 
+        // --- 3D view ('create_3d_view' / 'set_3d_view') ---
+        /// <summary>Create perspective 3D view instead of isometric (default false).</summary>
+        public bool IsPerspective { get; set; }
+        /// <summary>Lock or unlock 3D view orientation (locking is required in Revit before placing tags on a 3D view).</summary>
+        public bool? LockOrientation { get; set; }
+        /// <summary>Enable or disable SectionBox on 3D view.</summary>
+        public bool? SectionBoxActive { get; set; }
+        /// <summary>Explicit 3D SectionBox min corner in mm (model coordinates).</summary>
+        public TransformPoint3D? SectionBoxMinMm { get; set; }
+        /// <summary>Explicit 3D SectionBox max corner in mm (model coordinates).</summary>
+        public TransformPoint3D? SectionBoxMaxMm { get; set; }
+        /// <summary>Camera preset: 'iso_ne' | 'iso_nw' | 'iso_se' | 'iso_sw' | 'front' | 'back' | 'left' | 'right' | 'top'.</summary>
+        public string? CameraPreset { get; set; }
+        /// <summary>Custom camera eye position in mm (model coordinates).</summary>
+        public TransformPoint3D? EyeMm { get; set; }
+        /// <summary>Custom camera target position in mm (model coordinates).</summary>
+        public TransformPoint3D? TargetMm { get; set; }
+        /// <summary>Optional camera up vector (normalized automatically and orthogonalized against forward).</summary>
+        public TransformPoint3D? UpDirection { get; set; }
+        /// <summary>Optional horizontal work plane (SketchPlane) elevation in mm for placing 3D dimensions.</summary>
+        public double? WorkPlaneElevationMm { get; set; }
+
         public string? TransactionName { get; set; }
         public string? ActionSummary { get; set; }
         public string? AgentName { get; set; }
@@ -121,6 +143,15 @@ namespace RevitMCP.Shared.Commands
         public UvBoxMm? OutlineMm { get; set; }
     }
 
+    public class Box3DMm
+    {
+        public TransformPoint3D MinMm { get; set; } = new TransformPoint3D();
+        public TransformPoint3D MaxMm { get; set; } = new TransformPoint3D();
+        public double SizeXMm { get; set; }
+        public double SizeYMm { get; set; }
+        public double SizeZMm { get; set; }
+    }
+
     public class ManageSheetsResult
     {
         public bool Success { get; set; } = true;
@@ -134,6 +165,9 @@ namespace RevitMCP.Shared.Commands
         public long? ScheduleInstanceId { get; set; }
         public UvBoxMm? TitleBlockOutlineMm { get; set; }
         public UvBoxMm? CropBoxMm { get; set; }
+        public Box3DMm? SectionBoxMm { get; set; }
+        public bool? IsLocked { get; set; }
+        public bool? IsPerspective { get; set; }
         public List<SheetViewportInfo>? Viewports { get; set; }
         public List<SheetScheduleInfo>? Schedules { get; set; }
         public List<long>? AffectedElementIds { get; set; }

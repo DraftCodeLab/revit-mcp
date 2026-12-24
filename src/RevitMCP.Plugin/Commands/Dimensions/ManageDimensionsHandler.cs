@@ -702,6 +702,8 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                 refArray.Append(w.Reference);
             }
 
+            EnsureView3DSketchPlaneForLine(doc, view, dimLine);
+
             DimensionType? dimType = ResolveDimensionType(doc, request.DimensionTypeId, request.DimensionTypeName, isSpot: false);
             Dimension dim = dimType != null
                 ? doc.Create.NewDimension(view, dimLine, refArray, dimType)
@@ -845,6 +847,8 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                     {
                         refArray.Append(w.Reference);
                     }
+
+                    EnsureView3DSketchPlaneForLine(doc, view, dimLine);
 
                     Dimension dim = itemType != null
                         ? doc.Create.NewDimension(view, dimLine, refArray, itemType)
@@ -1925,6 +1929,57 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                 !string.IsNullOrWhiteSpace(w.Message));
 
             return match != null ? " " + match.Message : string.Empty;
+        }
+
+        private static void EnsureView3DSketchPlaneForLine(Document doc, View view, Line dimLine)
+        {
+            if (view is not View3D) return;
+
+            try
+            {
+                XYZ p0 = dimLine.GetEndPoint(0);
+                XYZ dir = dimLine.Direction.Normalize();
+
+                Plane? currentPlane = view.SketchPlane?.GetPlane();
+                if (currentPlane != null)
+                {
+                    double dist = Math.Abs(currentPlane.Normal.DotProduct(p0 - currentPlane.Origin));
+                    double dirDot = Math.Abs(currentPlane.Normal.DotProduct(dir));
+                    if (dist < 1e-4 && dirDot < 1e-4)
+                    {
+                        return;
+                    }
+                }
+
+                XYZ normal;
+                if (Math.Abs(dir.Z) < 1e-4)
+                {
+                    // Horizontal dimension line -> horizontal plane at p0.Z
+                    normal = XYZ.BasisZ;
+                }
+                else
+                {
+                    // Vertical or sloped dimension line -> plane containing dimLine and facing camera
+                    XYZ cross = dir.CrossProduct(XYZ.BasisZ);
+                    if (cross.GetLength() < 1e-4)
+                    {
+                        // Strictly vertical line: pick a horizontal normal aligned with camera view direction
+                        XYZ camHoriz = new XYZ(view.ViewDirection.X, view.ViewDirection.Y, 0);
+                        normal = camHoriz.GetLength() > 1e-4 ? camHoriz.Normalize() : XYZ.BasisY;
+                    }
+                    else
+                    {
+                        normal = cross.Normalize();
+                    }
+                }
+
+                Plane plane = Plane.CreateByNormalAndOrigin(normal, p0);
+                view.SketchPlane = SketchPlane.Create(doc, plane);
+            }
+            catch
+            {
+                // Let Revit report any remaining sketch-plane issue on NewDimension
+            }
         }
     }
 }
