@@ -14,7 +14,7 @@ Supported Revit versions: **2019–2027**.
 [![Release](https://img.shields.io/github/v/release/DraftCodeLab/revit-mcp)](https://github.com/DraftCodeLab/revit-mcp/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/DraftCodeLab/revit-mcp/total)](https://github.com/DraftCodeLab/revit-mcp/releases)
 [![Stars](https://img.shields.io/github/stars/DraftCodeLab/revit-mcp)](https://github.com/DraftCodeLab/revit-mcp/stargazers)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-@draftcodelab-26A5E4?logo=telegram&logoColor=white)](https://t.me/draftcodelab)
 
 ---
@@ -292,8 +292,11 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 - Telegram channel: [@draftcodelab](https://t.me/draftcodelab)
 - Bugs & feature requests: [GitHub Issues](https://github.com/DraftCodeLab/revit-mcp/issues)
 
-## License
+## License & Commercial Use
 
-MIT — see [LICENSE](LICENSE).
+This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE).
+
+- **Free for personal and internal use:** individual engineers and companies can download and use `revit-mcp` internally for their own projects at no cost.
+- **Commercial license:** if you want to embed `revit-mcp` into a closed-source commercial product, distribute a white-label build, offer it as a hosted/SaaS service without disclosing source code, or use it in a corporate environment without AGPL-3.0 obligations, please contact [@draftcodelab](https://t.me/draftcodelab) to obtain a commercial license.
 
 

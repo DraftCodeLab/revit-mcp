@@ -14,7 +14,7 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 [![Release](https://img.shields.io/github/v/release/DraftCodeLab/revit-mcp)](https://github.com/DraftCodeLab/revit-mcp/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/DraftCodeLab/revit-mcp/total)](https://github.com/DraftCodeLab/revit-mcp/releases)
 [![Stars](https://img.shields.io/github/stars/DraftCodeLab/revit-mcp)](https://github.com/DraftCodeLab/revit-mcp/stargazers)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-@draftcodelab-26A5E4?logo=telegram&logoColor=white)](https://t.me/draftcodelab)
 
 ---
@@ -292,8 +292,11 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 - Telegram-канал: [@draftcodelab](https://t.me/draftcodelab)
 - Баги и предложения: [GitHub Issues](https://github.com/DraftCodeLab/revit-mcp/issues)
 
-## Лицензия
+## Лицензия и коммерческое использование
 
-MIT — см. [LICENSE](LICENSE).
+Проект распространяется под лицензией **GNU Affero General Public License v3.0 (AGPL-3.0)** — см. [LICENSE](LICENSE).
+
+- **Бесплатно для личного и внутреннего использования:** проектировщики и проектные организации могут бесплатно скачивать и использовать `revit-mcp` внутри компании для своих проектов.
+- **Коммерческая лицензия:** если вы хотите встроить `revit-mcp` в закрытый коммерческий продукт, распространять white-label сборку, предоставлять его как облачный/SaaS-сервис без раскрытия исходного кода или использовать в корпоративном контуре без ограничений AGPL-3.0 — свяжитесь с [@draftcodelab](https://t.me/draftcodelab) для получения коммерческой лицензии.
 
 
