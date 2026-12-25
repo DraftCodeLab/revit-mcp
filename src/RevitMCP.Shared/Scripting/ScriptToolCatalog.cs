@@ -165,7 +165,14 @@ namespace RevitMCP.Shared.Scripting
                 nameof(IRevitToolsFacade.ManageSheets),
                 typeof(ManageSheetsRequest),
                 typeof(ManageSheetsResult),
-                "Tools.Call<ManageSheetsResult>(\"manage_sheets\", new { action = \"create_sheet\", sheetNumber = \"A-101\", sheetName = \"Floor Plan\" })")
+                "Tools.Call<ManageSheetsResult>(\"manage_sheets\", new { action = \"create_sheet\", sheetNumber = \"A-101\", sheetName = \"Floor Plan\" })"),
+
+            new ScriptToolDescriptor(
+                "manage_family_geometry",
+                nameof(IRevitToolsFacade.ManageFamilyGeometry),
+                typeof(ManageFamilyGeometryRequest),
+                typeof(ManageFamilyGeometryResult),
+                "Tools.Call<ManageFamilyGeometryResult>(\"manage_family_geometry\", new { action = \"create_reference_planes\", planes = new[] { new { name = \"Left\", bubbleEndMm = new { x = -100, y = -200, z = 0 }, freeEndMm = new { x = -100, y = 200, z = 0 }, isReference = \"Left\" } } })")
         };
 
         private static readonly Dictionary<string, ScriptToolDescriptor> ByName = BuildLookup();

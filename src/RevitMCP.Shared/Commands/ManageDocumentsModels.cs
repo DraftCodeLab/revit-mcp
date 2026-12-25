@@ -101,5 +101,8 @@ namespace RevitMCP.Shared.Commands
 
         /// <summary>Why the file version could not be read before opening (the open itself still proceeded).</summary>
         public string? VersionCheckError { get; set; }
+
+        /// <summary>Optional just-in-time guidance (e.g. pointing to Family Editor tool folder when a .rfa document is active).</summary>
+        public string? Hint { get; set; }
     }
 }

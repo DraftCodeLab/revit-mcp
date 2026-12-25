@@ -200,6 +200,13 @@ namespace RevitMCP.Cli.Mcp.Tools
             string json = arguments?.ToJsonString() ?? "{}";
             var req = JsonSerializer.Deserialize<ManageDocumentsRequest>(json, context.JsonOptions) ?? new ManageDocumentsRequest();
             var result = await client.ManageDocumentsAsync(req, cancellationToken).ConfigureAwait(false);
+            bool isFamilyContext =
+                (result.ActiveDocument?.IsFamilyDocument == true) ||
+                (result.CreatedDocument?.IsFamilyDocument == true);
+            if (isFamilyContext && string.IsNullOrWhiteSpace(result.Hint))
+            {
+                result.Hint = "Active document is a Family (.rfa). Call describe_tool(group: \"family\") to inspect inspect_family, family_parameters (incl. copy, lookup tables, flex_test), and manage_family_geometry before writing raw C#.";
+            }
             return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
         }
     }

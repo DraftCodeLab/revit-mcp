@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -44,6 +45,21 @@ namespace RevitMCP.Cli.Mcp.Tools
         public Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
         {
             var sessions = context.Router.GetActiveSessions();
+            bool hasFamilyDoc = sessions.Any(s =>
+                (!string.IsNullOrWhiteSpace(s.ActiveDocumentPath) && s.ActiveDocumentPath!.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(s.ActiveDocumentTitle) && s.ActiveDocumentTitle!.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(s.MainWindowTitle) && s.MainWindowTitle.IndexOf(".rfa", StringComparison.OrdinalIgnoreCase) >= 0));
+
+            if (hasFamilyDoc)
+            {
+                var wrapped = new
+                {
+                    sessions,
+                    hint = "Family document (.rfa) detected. Call describe_tool(group: \"family\") to inspect inspect_family, family_parameters (incl. copy, lookup tables, flex_test), and manage_family_geometry before writing raw C#."
+                };
+                return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(wrapped, context.JsonOptions)));
+            }
+
             string json = JsonSerializer.Serialize(sessions, context.JsonOptions);
             return Task.FromResult(context.FormatMcpTextResult(idValue, json));
         }
@@ -155,6 +171,11 @@ namespace RevitMCP.Cli.Mcp.Tools
                         "group is open - use manage_documents for them. The result reports changes[] (added/modified/deleted elements, capped at 200) and " +
                         "measurements[] (elementCount, formVolume in m3, pathLength in mm, changed family parameter values and formulas). " +
                         "changes[] and measurements[] show whether the script touched anything."
+                },
+                allowRawApi = new
+                {
+                    type = "boolean",
+                    description = "Set true to bypass the one-time TOOL_DISCOVERY_REQUIRED check when you genuinely need raw Revit API instead of built-in Tools.* facades (default false)."
                 }
             },
             required = new[] { "actionSummary" }
@@ -202,6 +223,13 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     // Auto-saving to %TEMP% is best-effort and must never block execution.
                 }
+            }
+
+            bool allowRawApi = arguments?["allowRawApi"]?.GetValue<bool>() ?? false;
+            string? gateError = CheckRawApiDiscoveryGate(context, effectiveCode, allowRawApi);
+            if (gateError != null)
+            {
+                return context.FormatMcpErrorResult(idValue, gateError);
             }
 
             var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
@@ -337,6 +365,73 @@ namespace RevitMCP.Cli.Mcp.Tools
             {
                 // A broken knowledge file must not take down script execution.
             }
+        }
+
+        private static readonly string[] FamilyRawApiPatterns =
+        {
+            "FamilyManager",
+            "FamilyCreate",
+            "FamilySizeTableManager",
+            "NewReferencePlane",
+            "NewExtrusion",
+            "NewSweep",
+            "NewFamilySymbolProfile",
+            "AssociateElementParameterToFamilyParameter"
+        };
+
+        private static readonly string[] DocumentationRawApiPatterns =
+        {
+            "ViewSheet.Create",
+            "Viewport.Create",
+            "View3D.CreateIsometric",
+            "View3D.CreatePerspective",
+            "ViewSection.CreateSection",
+            "ViewSection.CreateCallout",
+            "IndependentTag.Create",
+            "FilledRegion.Create",
+            "TextNote.Create",
+            "RevisionCloud.Create",
+            "SetCategoryHidden",
+            "SetCategoryOverrides",
+            "SetElementOverrides",
+            "NewDimension"
+        };
+
+        /// <summary>
+        /// One-time discovery gate: if an agent writes raw Revit API covered by a built-in tool folder
+        /// without ever calling describe_tool for that folder (and without Tools.* or allowRawApi=true),
+        /// reject once so the agent discovers the high-level Tools.* facades first.
+        /// </summary>
+        public static string? CheckRawApiDiscoveryGate(McpToolContext context, string code, bool allowRawApi)
+        {
+            if (allowRawApi || string.IsNullOrWhiteSpace(code)) return null;
+            if (code.IndexOf("Tools.", StringComparison.Ordinal) >= 0) return null;
+
+            if (DescribeToolTool.ToolGroups.TryGetValue("family", out string[]? familyTools) &&
+                !context.HasDescribedGroupOrAnyTool("family", familyTools))
+            {
+                string? hit = FamilyRawApiPatterns.FirstOrDefault(p => code.IndexOf(p, StringComparison.Ordinal) >= 0);
+                if (hit != null)
+                {
+                    return $"TOOL_DISCOVERY_REQUIRED: Raw Revit Family API ('{hit}') detected, but you have not inspected the built-in 'family' tool folder yet. " +
+                           "Call describe_tool(group: \"family\") first to inspect inspect_family, family_parameters (incl. copy, lookup tables, flex_test), and manage_family_geometry, " +
+                           "then prefer Tools.* over raw API. Pass allowRawApi: true only if built-in tools genuinely do not cover this step.";
+                }
+            }
+
+            if (DescribeToolTool.ToolGroups.TryGetValue("documentation", out string[]? docTools) &&
+                !context.HasDescribedGroupOrAnyTool("documentation", docTools))
+            {
+                string? hit = DocumentationRawApiPatterns.FirstOrDefault(p => code.IndexOf(p, StringComparison.Ordinal) >= 0);
+                if (hit != null)
+                {
+                    return $"TOOL_DISCOVERY_REQUIRED: Raw Revit Documentation/View API ('{hit}') detected, but you have not inspected the built-in 'documentation' tool folder yet. " +
+                           "Call describe_tool(group: \"documentation\") first to inspect manage_sheets, manage_dimensions, manage_tags, manage_annotations, and visual_override, " +
+                           "then prefer Tools.* over raw API. Pass allowRawApi: true only if built-in tools genuinely do not cover this step.";
+                }
+            }
+
+            return null;
         }
     }
 }

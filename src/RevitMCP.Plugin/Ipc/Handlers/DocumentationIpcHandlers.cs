@@ -119,4 +119,38 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                 cancellationToken).ConfigureAwait(false);
         }
     }
+
+    public class ManageFamilyGeometryIpcHandler : IIpcHandler
+    {
+        private readonly IpcContext _context;
+
+        public ManageFamilyGeometryIpcHandler(IpcContext context)
+        {
+            _context = context ?? throw new ArgumentNullException(nameof(context));
+        }
+
+        public string Method => "manage_family_geometry";
+        public bool RequiresIdleUi => true;
+
+        public async Task<JsonRpcResponse> HandleAsync(JsonRpcRequest request, CancellationToken cancellationToken)
+        {
+            if (!IpcRequestHelper.TryParseParams<ManageFamilyGeometryRequest>(request, Method, out var req, out var errorResponse))
+            {
+                return errorResponse!;
+            }
+
+            int itemCount = req.Planes?.Count ?? req.Loops?.Count ?? req.Alignments?.Count ?? req.Associations?.Count ?? req.ElementIds?.Count ?? 1;
+            string summary = HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "family_geometry", itemCount);
+            string agent = HumanFriendlyNaming.ResolveAgentName(req.AgentName);
+
+            return await IpcRequestHelper.DispatchWithActivityAsync(
+                _context,
+                request.Id,
+                agent,
+                summary,
+                app => new ManageFamilyGeometryHandler().Execute(app, req),
+                res => (res.Success, res.AffectedElementIds ?? res.CreatedElementIds, res.ErrorMessage),
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
 }

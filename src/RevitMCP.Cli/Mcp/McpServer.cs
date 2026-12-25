@@ -27,9 +27,9 @@ namespace RevitMCP.Cli.Mcp
             "(FilteredElementCollector, OverrideGraphicSettings, Parameter.Set, doc.ExportImage, etc.) whenever one of the 19 Tools covers the step — " +
             "Tools.* already handles mm/feet unit conversion, Revit 2019-2027 API differences, and nested transactions without compilation errors. " +
             "Write raw Revit API ONLY for operations not covered by the 19 Tools. " +
-            "The 19 model tools ONLY: inspect_schema, query_elements, manage_parameters, create_elements, transform_elements, " +
+            "The 20 model tools ONLY: inspect_schema, query_elements, manage_parameters, create_elements, transform_elements, " +
             "manage_dimensions, manage_tags, manage_annotations, manage_sheets, visual_override, check_intersections, inspect_element_geometry, manage_selection, inspect_family, " +
-            "family_parameters, export_schedule, export_view_dxf, export_view_image, manage_documents. " +
+            "family_parameters, manage_family_geometry, export_schedule, export_view_dxf, export_view_image, manage_documents. " +
             "If parameter names are unclear, call describe_tool(names: [...]) ONCE first instead of guessing raw Revit API or writing reflection scripts. " +
             "Example:\n" +
             "var q = Tools.Call<QueryElementsResult>(\"query_elements\", new { category = \"Walls\", level = \"Level 1\" });\n" +
@@ -46,9 +46,9 @@ namespace RevitMCP.Cli.Mcp
             "(FilteredElementCollector, OverrideGraphicSettings, Parameter.Set, doc.ExportImage, etc.) whenever one of the 19 Tools covers a step — " +
             "Tools.* handles mm/feet unit conversion, Revit 2019-2027 API differences, and nested transactions automatically. " +
             "Write raw Revit API ONLY for operations not covered by the 19 Tools. " +
-            "The 19 model tools ONLY: inspect_schema, query_elements, manage_parameters, create_elements, transform_elements, " +
+            "The 20 model tools ONLY: inspect_schema, query_elements, manage_parameters, create_elements, transform_elements, " +
             "manage_dimensions, manage_tags, manage_annotations, manage_sheets, visual_override, check_intersections, inspect_element_geometry, manage_selection, inspect_family, " +
-            "family_parameters, export_schedule, export_view_dxf, export_view_image, manage_documents. " +
+            "family_parameters, manage_family_geometry, export_schedule, export_view_dxf, export_view_image, manage_documents. " +
             "Use individual model tools only for isolated single-step requests. " +
             "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, manage_dialogs, " +
             "sync_db, query_sql, stage_sql, apply_changes, recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +

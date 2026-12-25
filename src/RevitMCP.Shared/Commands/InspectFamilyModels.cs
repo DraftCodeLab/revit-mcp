@@ -82,6 +82,10 @@ namespace RevitMCP.Shared.Commands
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<FamilyFormInfo>? Forms { get; set; }
 
+        [JsonPropertyName("lookupTables")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<LookupTableInfo>? LookupTables { get; set; }
+
         [JsonPropertyName("sections")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<string>? Sections { get; set; }

@@ -167,6 +167,7 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new ManageTagsTool());
             registry.Register(new ManageAnnotationsTool());
             registry.Register(new ManageSheetsTool());
+            registry.Register(new ManageFamilyGeometryTool());
 
             // Analysis, UI & Vision tools
             registry.Register(new ExportViewImageTool());

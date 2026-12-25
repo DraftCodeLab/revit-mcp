@@ -20,7 +20,7 @@ namespace RevitMCP.Plugin.Commands
     {
         private static readonly string[] AllSections =
         {
-            "info", "parameters", "types", "dimensions", "ref_planes", "ref_points", "curve_elements", "forms"
+            "info", "parameters", "types", "dimensions", "ref_planes", "ref_points", "curve_elements", "forms", "lookup_tables"
         };
 
         public static InspectFamilyResult Execute(UIApplication app, Document doc, InspectFamilyRequest request)
@@ -101,6 +101,13 @@ namespace RevitMCP.Plugin.Commands
                 List<FamilyFormInfo> items = BuildForms(doc, idFilter);
                 counts["forms"] = items.Count;
                 result.Forms = Slice(items, offset, limit, "forms", truncated);
+            }
+
+            if (sections.Contains("lookup_tables"))
+            {
+                List<LookupTableInfo> tables = FamilyParametersHandler.CollectLookupTables(doc);
+                counts["lookupTables"] = tables.Count;
+                result.LookupTables = tables;
             }
 
             result.Counts = counts;

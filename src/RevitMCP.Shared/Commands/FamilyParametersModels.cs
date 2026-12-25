@@ -11,7 +11,7 @@ namespace RevitMCP.Shared.Commands
     /// </summary>
     public class FamilyParametersRequest : IAgentTransactionAction
     {
-        /// <summary>list | add | remove | update | rename | set_formula</summary>
+        /// <summary>list | add | remove | update | rename | set_formula | copy | list_lookup_tables | import_lookup_table | export_lookup_table | remove_lookup_table | flex_test</summary>
         [JsonPropertyName("action")]
         public string Action { get; set; } = "list";
 
@@ -46,6 +46,90 @@ namespace RevitMCP.Shared.Commands
         /// <summary>'copy' only: where the parameters come from and how they are filtered.</summary>
         [JsonPropertyName("copy")]
         public FamilyParameterCopyRequest? Copy { get; set; }
+
+        // --- Lookup tables (FamilySizeTableManager) ---
+        [JsonPropertyName("csvPath")]
+        public string? CsvPath { get; set; }
+
+        [JsonPropertyName("tableName")]
+        public string? TableName { get; set; }
+
+        /// <summary>Overwrite existing lookup table with the same name on import (default true).</summary>
+        [JsonPropertyName("overwrite")]
+        public bool Overwrite { get; set; } = true;
+
+        /// <summary>Optional Text parameter name to create/update with the imported lookup table name (for size_lookup).</summary>
+        [JsonPropertyName("createNameParameter")]
+        public string? CreateNameParameter { get; set; }
+
+        // --- Flex testing ('flex_test') ---
+        [JsonPropertyName("flexCases")]
+        public List<FlexTestCaseSpec>? FlexCases { get; set; }
+
+        /// <summary>Parameter names whose computed values should be read back after regeneration in each flex case.</summary>
+        [JsonPropertyName("checkParameters")]
+        public List<string>? CheckParameters { get; set; }
+
+        /// <summary>When true and flexCases is omitted, flex-tests all existing FamilyTypes in the family.</summary>
+        [JsonPropertyName("testAllTypes")]
+        public bool TestAllTypes { get; set; }
+    }
+
+    public class FlexTestCaseSpec
+    {
+        [JsonPropertyName("label")]
+        public string? Label { get; set; }
+
+        /// <summary>Input parameter values for this test case: { "ParamName": value }. Numeric Length values are in mm, Angle in deg.</summary>
+        [JsonPropertyName("values")]
+        public Dictionary<string, object?>? Values { get; set; }
+    }
+
+    public class FlexTestCaseResult
+    {
+        [JsonPropertyName("label")]
+        public string Label { get; set; } = string.Empty;
+
+        [JsonPropertyName("passed")]
+        public bool Passed { get; set; }
+
+        [JsonPropertyName("computedValues")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, object?>? ComputedValues { get; set; }
+
+        [JsonPropertyName("warnings")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? Warnings { get; set; }
+
+        [JsonPropertyName("error")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Error { get; set; }
+    }
+
+    public class LookupTableColumnInfo
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = string.Empty;
+
+        [JsonPropertyName("dataType")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DataType { get; set; }
+    }
+
+    public class LookupTableInfo
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = string.Empty;
+
+        [JsonPropertyName("rowCount")]
+        public int RowCount { get; set; }
+
+        [JsonPropertyName("columnCount")]
+        public int ColumnCount { get; set; }
+
+        [JsonPropertyName("columns")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<LookupTableColumnInfo>? Columns { get; set; }
     }
 
     public class FamilyParameterCopyRequest
@@ -195,6 +279,20 @@ namespace RevitMCP.Shared.Commands
         [JsonPropertyName("source")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Source { get; set; }
+
+        /// <summary>Lookup tables in the family (for lookup table actions).</summary>
+        [JsonPropertyName("lookupTables")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<LookupTableInfo>? LookupTables { get; set; }
+
+        /// <summary>Flex test results (for 'flex_test').</summary>
+        [JsonPropertyName("flexResults")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<FlexTestCaseResult>? FlexResults { get; set; }
+
+        [JsonPropertyName("message")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Message { get; set; }
 
         [JsonPropertyName("errorMessage")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

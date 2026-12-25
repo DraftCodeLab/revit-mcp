@@ -637,6 +637,19 @@ namespace RevitMCP.Cli.Client
             return JsonSerializer.Deserialize<ManageSheetsResult>(json, ResponseJsonOptions) ?? new ManageSheetsResult();
         }
 
+        public async Task<ManageFamilyGeometryResult> ManageFamilyGeometryAsync(ManageFamilyGeometryRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("manage_family_geometry", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"manage_family_geometry failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new ManageFamilyGeometryResult();
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<ManageFamilyGeometryResult>(json, ResponseJsonOptions) ?? new ManageFamilyGeometryResult();
+        }
+
         public async Task LogActivityAsync(LogActivityRequest request, CancellationToken cancellationToken = default)
         {
             try

@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,6 +17,8 @@ namespace RevitMCP.Cli.Mcp.Tools
     {
         private readonly AsyncLocal<Func<double, string?, CancellationToken, Task>?> _progressReporter = new();
         private readonly AsyncLocal<string?> _currentToolName = new();
+        private readonly ConcurrentDictionary<string, byte> _describedTools = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, byte> _describedGroups = new(StringComparer.OrdinalIgnoreCase);
 
         public RevitSessionRouter Router { get; }
         public AgentKnowledgeManager KnowledgeManager { get; }
@@ -36,6 +41,28 @@ namespace RevitMCP.Cli.Mcp.Tools
             ScriptStore = scriptStore ?? new ScriptScratchStore();
             ModelDbStore = modelDbStore ?? new ModelDbStore();
             OutputGuard = outputGuard ?? new McpOutputGuard();
+        }
+
+        public void MarkToolDescribed(string toolName)
+        {
+            if (!string.IsNullOrWhiteSpace(toolName))
+            {
+                _describedTools[toolName.Trim()] = 1;
+            }
+        }
+
+        public void MarkGroupDescribed(string groupName)
+        {
+            if (!string.IsNullOrWhiteSpace(groupName))
+            {
+                _describedGroups[groupName.Trim()] = 1;
+            }
+        }
+
+        public bool HasDescribedGroupOrAnyTool(string groupName, IEnumerable<string> toolsInGroup)
+        {
+            if (_describedGroups.ContainsKey(groupName)) return true;
+            return toolsInGroup.Any(t => _describedTools.ContainsKey(t));
         }
 
         public IDisposable PushToolName(string? toolName)

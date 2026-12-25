@@ -698,6 +698,22 @@ namespace RevitMCP.Tests
                 JsonNode tooManyWrapper = JsonNode.Parse(JsonSerializer.Serialize(tooManyResp.Result))!;
                 Assert.True(tooManyWrapper["isError"]!.GetValue<bool>());
                 Assert.Contains("at most 5", tooManyWrapper["content"]![0]!["text"]!.GetValue<string>());
+
+                // Raw-API discovery gate triggers once before describe_tool(group: 'family'), then clears after
+                string? gateHit = ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var fm = context.Doc.FamilyManager;", allowRawApi: false);
+                Assert.NotNull(gateHit);
+                Assert.Contains("TOOL_DISCOVERY_REQUIRED", gateHit);
+                Assert.Null(ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var fm = context.Doc.FamilyManager;", allowRawApi: true));
+                Assert.Null(ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var r = Tools.FamilyParameters(); var fm = context.Doc.FamilyManager;", allowRawApi: false));
+
+                JsonNode famGroup = JsonNode.Parse(@"{""group"": ""family""}")!;
+                JsonRpcResponse famResp = await describe.ExecuteAsync(cliContext, 101, famGroup, CancellationToken.None);
+                JsonNode famWrapper = JsonNode.Parse(JsonSerializer.Serialize(famResp.Result))!;
+                JsonArray famTools = JsonNode.Parse(famWrapper["content"]![0]!["text"]!.GetValue<string>())!["tools"]!.AsArray();
+                Assert.Equal(3, famTools.Count);
+
+                // Gate is now cleared for 'family' group
+                Assert.Null(ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var fm = context.Doc.FamilyManager;", allowRawApi: false));
             }
             finally
             {

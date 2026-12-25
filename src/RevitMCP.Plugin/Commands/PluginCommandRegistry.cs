@@ -364,6 +364,19 @@ namespace RevitMCP.Plugin.Commands
                     Warnings = res.Warnings
                 }));
 
+            // 20. manage_family_geometry
+            registry.Register(new PluginCommand<ManageFamilyGeometryRequest, ManageFamilyGeometryResult>(
+                "manage_family_geometry",
+                isReadOnly: false,
+                (ctx, req) => new ManageFamilyGeometryHandler().Execute(ctx.App, req, ctx.Doc),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    AffectedElementIds = res.AffectedElementIds ?? res.CreatedElementIds,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
             return registry;
         }
 
