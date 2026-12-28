@@ -173,6 +173,7 @@ namespace RevitMCP.Cli.Mcp
             // Analysis, UI & Vision tools
             registry.Register(new ExportViewImageTool());
             registry.Register(new ExportViewDxfTool());
+            registry.Register(new ExportModelTool());
             registry.Register(new CheckIntersectionsTool());
             registry.Register(new ManageSelectionTool());
             registry.Register(new InspectElementGeometryTool());

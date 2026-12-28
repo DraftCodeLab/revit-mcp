@@ -1155,5 +1155,50 @@ namespace RevitMCP.Tests
                 if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
             }
         }
+
+        [Fact]
+        public void ExportModel_SchemaFacadeAndExportGroup_WorkEndToEnd()
+        {
+            var registry = McpToolRegistry.CreateDefault();
+            JsonObject? schema = registry.GetToolSchema("export_model");
+            Assert.NotNull(schema);
+
+            JsonObject props = schema!["inputSchema"]!["properties"]!.AsObject();
+            string[] formats = props["format"]!["enum"]!.AsArray()
+                .Select(n => n!.GetValue<string>())
+                .ToArray();
+            Assert.Contains("pdf", formats);
+            Assert.Contains("dwg", formats);
+            Assert.Contains("dxf", formats);
+            Assert.Contains("ifc", formats);
+            Assert.Contains("nwc", formats);
+
+            Assert.Contains("export_model", DescribeToolTool.ToolGroups["export"]);
+            Assert.Contains("export_schedule", DescribeToolTool.ToolGroups["export"]);
+            Assert.Contains("export_view_dxf", DescribeToolTool.ToolGroups["export"]);
+
+            ExportModelRequest? captured = null;
+            var context = new ToolAwareMockScriptContext((toolName, request) =>
+            {
+                Assert.Equal("export_model", toolName);
+                captured = Assert.IsType<ExportModelRequest>(request);
+                return new ExportModelResult { Success = true, Action = captured.Action, Format = captured.Format };
+            });
+
+            ExportModelResult res = context.Tools.Call<ExportModelResult>("export_model", new
+            {
+                action = "export",
+                format = "pdf",
+                sheetNumbers = new[] { "3Д-01" },
+                outputDirectory = "C:\\Exports",
+                combine = true
+            });
+
+            Assert.True(res.Success);
+            Assert.NotNull(captured);
+            Assert.Equal("pdf", captured!.Format);
+            Assert.Single(captured.SheetNumbers!);
+            Assert.True(captured.Combine);
+        }
     }
 }

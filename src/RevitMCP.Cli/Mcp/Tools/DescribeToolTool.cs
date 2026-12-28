@@ -20,7 +20,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 ["documentation"] = new[] { "manage_sheets", "manage_dimensions", "manage_tags", "manage_annotations", "visual_override" },
                 ["modeling"] = new[] { "create_elements", "transform_elements", "manage_parameters", "check_intersections", "inspect_element_geometry" },
                 ["schema"] = new[] { "inspect_schema", "query_elements", "manage_selection", "manage_project_parameters" },
-                ["export"] = new[] { "export_schedule", "export_view_dxf" }
+                ["export"] = new[] { "export_model", "export_schedule", "export_view_dxf" }
             };
 
         private readonly McpToolRegistry _registry;
@@ -38,7 +38,7 @@ namespace RevitMCP.Cli.Mcp.Tools
             "'documentation' (manage_sheets, manage_dimensions, manage_tags, manage_annotations, visual_override), " +
             "'modeling' (create_elements, transform_elements, manage_parameters, check_intersections, inspect_element_geometry), " +
             "'schema' (inspect_schema, query_elements, manage_selection, manage_project_parameters), " +
-            "'export' (export_schedule, export_view_dxf). " +
+            "'export' (export_model, export_schedule, export_view_dxf). " +
             "Or pass 'name' / 'names'. Always inspect the relevant folder before writing raw Revit API in execute_csharp.";
         public object InputSchema => new
         {

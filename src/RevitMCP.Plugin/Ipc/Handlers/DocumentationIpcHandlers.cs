@@ -190,4 +190,42 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                 readOnly: readOnly).ConfigureAwait(false);
         }
     }
+
+    public class ExportModelIpcHandler : IIpcHandler
+    {
+        private readonly IpcContext _context;
+
+        public ExportModelIpcHandler(IpcContext context)
+        {
+            _context = context ?? throw new ArgumentNullException(nameof(context));
+        }
+
+        public string Method => "export_model";
+        public bool RequiresIdleUi => true;
+
+        public async Task<JsonRpcResponse> HandleAsync(JsonRpcRequest request, CancellationToken cancellationToken)
+        {
+            if (!IpcRequestHelper.TryParseParams<ExportModelRequest>(request, Method, out var req, out var errorResponse))
+            {
+                return errorResponse!;
+            }
+
+            string action = (req.Action ?? "export").Trim().ToLowerInvariant();
+            bool readOnly = action == "list_setups";
+            string target = string.IsNullOrWhiteSpace(req.Format) ? "model" : req.Format!.ToUpperInvariant();
+            int count = req.ViewIds?.Count ?? req.SheetNumbers?.Count ?? 1;
+            string summary = HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, $"{action}_{target}", "export", count);
+            string agent = HumanFriendlyNaming.ResolveAgentName(req.AgentName);
+
+            return await IpcRequestHelper.DispatchWithActivityAsync(
+                _context,
+                request.Id,
+                agent,
+                summary,
+                app => ExportModelHandler.Execute(app, req),
+                res => (res.Success, null, res.ErrorMessage),
+                cancellationToken,
+                readOnly: readOnly).ConfigureAwait(false);
+        }
+    }
 }

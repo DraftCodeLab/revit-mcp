@@ -179,7 +179,14 @@ namespace RevitMCP.Shared.Scripting
                 nameof(IRevitToolsFacade.ManageProjectParameters),
                 typeof(ManageProjectParametersRequest),
                 typeof(ManageProjectParametersResult),
-                "Tools.Call<ManageProjectParametersResult>(\"manage_project_parameters\", new { action = \"inspect_bindings\", sharedOnly = true })")
+                "Tools.Call<ManageProjectParametersResult>(\"manage_project_parameters\", new { action = \"inspect_bindings\", sharedOnly = true })"),
+
+            new ScriptToolDescriptor(
+                "export_model",
+                nameof(IRevitToolsFacade.ExportModel),
+                typeof(ExportModelRequest),
+                typeof(ExportModelResult),
+                "Tools.Call<ExportModelResult>(\"export_model\", new { action = \"export\", format = \"pdf\", sheetNumbers = new[] { \"3Д-01\" }, outputDirectory = \"C:\\\\Exports\" })")
         };
 
         private static readonly Dictionary<string, ScriptToolDescriptor> ByName = BuildLookup();

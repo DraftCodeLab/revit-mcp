@@ -62,6 +62,7 @@ namespace RevitMCP.Shared.Scripting
         ManageSheetsResult ManageSheets(ManageSheetsRequest? request = null);
         ManageFamilyGeometryResult ManageFamilyGeometry(ManageFamilyGeometryRequest? request = null);
         ManageProjectParametersResult ManageProjectParameters(ManageProjectParametersRequest? request = null);
+        ExportModelResult ExportModel(ExportModelRequest? request = null);
     }
 
     /// <summary>
@@ -161,6 +162,9 @@ namespace RevitMCP.Shared.Scripting
 
         public ManageProjectParametersResult ManageProjectParameters(ManageProjectParametersRequest? request = null) =>
             (ManageProjectParametersResult)ExecuteCore("manage_project_parameters", request ?? new ManageProjectParametersRequest(), ThrowOnError)!;
+
+        public ExportModelResult ExportModel(ExportModelRequest? request = null) =>
+            (ExportModelResult)ExecuteCore("export_model", request ?? new ExportModelRequest(), ThrowOnError)!;
 
         protected abstract object? ExecuteCore(string toolName, object request, bool throwOnError);
 

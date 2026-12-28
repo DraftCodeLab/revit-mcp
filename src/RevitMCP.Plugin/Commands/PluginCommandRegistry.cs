@@ -390,6 +390,18 @@ namespace RevitMCP.Plugin.Commands
                     Warnings = res.Warnings
                 }));
 
+            // 22. export_model
+            registry.Register(new PluginCommand<ExportModelRequest, ExportModelResult>(
+                "export_model",
+                isReadOnly: true,
+                (ctx, req) => ExportModelHandler.Execute(ctx.App, req),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
             return registry;
         }
 

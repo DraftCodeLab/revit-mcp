@@ -663,6 +663,19 @@ namespace RevitMCP.Cli.Client
             return JsonSerializer.Deserialize<ManageProjectParametersResult>(json, ResponseJsonOptions) ?? new ManageProjectParametersResult();
         }
 
+        public async Task<ExportModelResult> ExportModelAsync(ExportModelRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("export_model", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"export_model failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new ExportModelResult();
+            string json = JsonSerializer.Serialize(response.Result, ResponseJsonOptions);
+            return JsonSerializer.Deserialize<ExportModelResult>(json, ResponseJsonOptions) ?? new ExportModelResult();
+        }
+
         public async Task LogActivityAsync(LogActivityRequest request, CancellationToken cancellationToken = default)
         {
             try
