@@ -1087,5 +1087,73 @@ namespace RevitMCP.Tests
             Assert.NotNull(withTgErr);
             Assert.Contains("TRANSACTION_CONFLICT", withTgErr);
         }
+
+        [Fact]
+        public void ManageProjectParameters_SchemaFacadeGroupAndDiscoveryGate_WorkEndToEnd()
+        {
+            var registry = McpToolRegistry.CreateDefault();
+            JsonObject? schema = registry.GetToolSchema("manage_project_parameters");
+            Assert.NotNull(schema);
+
+            JsonObject props = schema!["inputSchema"]!["properties"]!.AsObject();
+            string[] actions = props["action"]!["enum"]!.AsArray()
+                .Select(n => n!.GetValue<string>())
+                .ToArray();
+            Assert.Contains("inspect_bindings", actions);
+            Assert.Contains("inspect_shared_file", actions);
+            Assert.Contains("bind", actions);
+            Assert.Contains("update_binding", actions);
+            Assert.Contains("remove_binding", actions);
+            Assert.NotNull(props["sharedParametersFile"]);
+            Assert.NotNull(props["confirmDelete"]);
+            Assert.NotNull(props["items"]);
+
+            Assert.Contains("manage_project_parameters", DescribeToolTool.ToolGroups["schema"]);
+            Assert.True(DescribeToolTool.ToolGroups["schema"].Length <= DescribeToolTool.MaxToolsPerCall);
+
+            ManageProjectParametersRequest? captured = null;
+            var context = new ToolAwareMockScriptContext((toolName, request) =>
+            {
+                Assert.Equal("manage_project_parameters", toolName);
+                captured = Assert.IsType<ManageProjectParametersRequest>(request);
+                return new ManageProjectParametersResult { Success = true, Action = captured.Action };
+            });
+
+            ManageProjectParametersResult res = context.Tools.Call<ManageProjectParametersResult>("manage_project_parameters", new
+            {
+                action = "bind",
+                name = "ADSK_Позиция",
+                bindingKind = "instance",
+                categories = new[] { "OST_Walls", "OST_Floors" },
+                parameterGroup = "Data",
+                variesAcrossGroups = true
+            });
+
+            Assert.True(res.Success);
+            Assert.NotNull(captured);
+            Assert.Equal("bind", captured!.Action);
+            Assert.Equal("ADSK_Позиция", captured.Name);
+            Assert.Equal("instance", captured.BindingKind);
+            Assert.Equal(2, captured.Categories!.Count);
+            Assert.True(captured.VariesAcrossGroups);
+
+            // Discovery gate blocks raw ParameterBindings before describe_tool(group: "schema")
+            string tempDir = Path.Combine(Path.GetTempPath(), "revitmcp-tests-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var cliContext = CreateCliContext(tempDir);
+                string? gate = ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var map = Doc.ParameterBindings;", allowRawApi: false);
+                Assert.NotNull(gate);
+                Assert.Contains("TOOL_DISCOVERY_REQUIRED", gate);
+                Assert.Contains("schema", gate);
+
+                cliContext.MarkGroupDescribed("schema");
+                Assert.Null(ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var map = Doc.ParameterBindings;", allowRawApi: false));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 }

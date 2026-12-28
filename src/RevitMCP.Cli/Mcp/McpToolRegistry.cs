@@ -147,6 +147,7 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new ManageDocumentsTool());
             registry.Register(new InspectSchemaTool());
             registry.Register(new ManageParametersTool());
+            registry.Register(new ManageProjectParametersTool());
             registry.Register(new ExportScheduleTool());
 
             // Family tools

@@ -19,7 +19,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                 ["family"] = new[] { "inspect_family", "family_parameters", "manage_family_geometry" },
                 ["documentation"] = new[] { "manage_sheets", "manage_dimensions", "manage_tags", "manage_annotations", "visual_override" },
                 ["modeling"] = new[] { "create_elements", "transform_elements", "manage_parameters", "check_intersections", "inspect_element_geometry" },
-                ["schema"] = new[] { "inspect_schema", "query_elements", "manage_selection", "export_schedule", "export_view_dxf" }
+                ["schema"] = new[] { "inspect_schema", "query_elements", "manage_selection", "manage_project_parameters" },
+                ["export"] = new[] { "export_schedule", "export_view_dxf" }
             };
 
         private readonly McpToolRegistry _registry;
@@ -36,7 +37,8 @@ namespace RevitMCP.Cli.Mcp.Tools
             "'family' (inspect_family, family_parameters, manage_family_geometry), " +
             "'documentation' (manage_sheets, manage_dimensions, manage_tags, manage_annotations, visual_override), " +
             "'modeling' (create_elements, transform_elements, manage_parameters, check_intersections, inspect_element_geometry), " +
-            "'schema' (inspect_schema, query_elements, manage_selection, export_schedule, export_view_dxf). " +
+            "'schema' (inspect_schema, query_elements, manage_selection, manage_project_parameters), " +
+            "'export' (export_schedule, export_view_dxf). " +
             "Or pass 'name' / 'names'. Always inspect the relevant folder before writing raw Revit API in execute_csharp.";
         public object InputSchema => new
         {
@@ -46,8 +48,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                 group = new
                 {
                     type = "string",
-                    description = "Tool folder to open at once (recommended): 'family', 'documentation', 'modeling', or 'schema'.",
-                    @enum = new[] { "family", "documentation", "modeling", "schema" }
+                    description = "Tool folder to open at once (recommended): 'family', 'documentation', 'modeling', 'schema', or 'export'.",
+                    @enum = new[] { "family", "documentation", "modeling", "schema", "export" }
                 },
                 name = new
                 {

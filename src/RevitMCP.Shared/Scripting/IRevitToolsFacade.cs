@@ -61,6 +61,7 @@ namespace RevitMCP.Shared.Scripting
         ManageAnnotationsResult ManageAnnotations(ManageAnnotationsRequest? request = null);
         ManageSheetsResult ManageSheets(ManageSheetsRequest? request = null);
         ManageFamilyGeometryResult ManageFamilyGeometry(ManageFamilyGeometryRequest? request = null);
+        ManageProjectParametersResult ManageProjectParameters(ManageProjectParametersRequest? request = null);
     }
 
     /// <summary>
@@ -157,6 +158,9 @@ namespace RevitMCP.Shared.Scripting
 
         public ManageFamilyGeometryResult ManageFamilyGeometry(ManageFamilyGeometryRequest? request = null) =>
             (ManageFamilyGeometryResult)ExecuteCore("manage_family_geometry", request ?? new ManageFamilyGeometryRequest(), ThrowOnError)!;
+
+        public ManageProjectParametersResult ManageProjectParameters(ManageProjectParametersRequest? request = null) =>
+            (ManageProjectParametersResult)ExecuteCore("manage_project_parameters", request ?? new ManageProjectParametersRequest(), ThrowOnError)!;
 
         protected abstract object? ExecuteCore(string toolName, object request, bool throwOnError);
 

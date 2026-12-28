@@ -172,7 +172,14 @@ namespace RevitMCP.Shared.Scripting
                 nameof(IRevitToolsFacade.ManageFamilyGeometry),
                 typeof(ManageFamilyGeometryRequest),
                 typeof(ManageFamilyGeometryResult),
-                "Tools.Call<ManageFamilyGeometryResult>(\"manage_family_geometry\", new { action = \"create_reference_planes\", planes = new[] { new { name = \"Left\", bubbleEndMm = new { x = -100, y = -200, z = 0 }, freeEndMm = new { x = -100, y = 200, z = 0 }, isReference = \"Left\" } } })")
+                "Tools.Call<ManageFamilyGeometryResult>(\"manage_family_geometry\", new { action = \"create_reference_planes\", planes = new[] { new { name = \"Left\", bubbleEndMm = new { x = -100, y = -200, z = 0 }, freeEndMm = new { x = -100, y = 200, z = 0 }, isReference = \"Left\" } } })"),
+
+            new ScriptToolDescriptor(
+                "manage_project_parameters",
+                nameof(IRevitToolsFacade.ManageProjectParameters),
+                typeof(ManageProjectParametersRequest),
+                typeof(ManageProjectParametersResult),
+                "Tools.Call<ManageProjectParametersResult>(\"manage_project_parameters\", new { action = \"inspect_bindings\", sharedOnly = true })")
         };
 
         private static readonly Dictionary<string, ScriptToolDescriptor> ByName = BuildLookup();

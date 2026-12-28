@@ -438,6 +438,14 @@ namespace RevitMCP.Cli.Mcp.Tools
                    "Omit 'transactionName' (Tools.* and WithTransaction manage their own transactions; wrap multiple calls in context.WithTransactionGroup(...) if you need one Undo entry).";
         }
 
+        private static readonly string[] SchemaRawApiPatterns =
+        {
+            "ParameterBindings",
+            "OpenSharedParameterFile",
+            "NewInstanceBinding",
+            "NewTypeBinding"
+        };
+
         /// <summary>
         /// One-time discovery gate: if an agent writes raw Revit API covered by a built-in tool folder
         /// without ever calling describe_tool for that folder (and without Tools.* or allowRawApi=true),
@@ -468,6 +476,18 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     return $"TOOL_DISCOVERY_REQUIRED: Raw Revit Documentation/View API ('{hit}') detected, but you have not inspected the built-in 'documentation' tool folder yet. " +
                            "Call describe_tool(group: \"documentation\") first to inspect manage_sheets, manage_dimensions, manage_tags, manage_annotations, and visual_override, " +
+                           "then prefer Tools.* over raw API. Pass allowRawApi: true only if built-in tools genuinely do not cover this step.";
+                }
+            }
+
+            if (DescribeToolTool.ToolGroups.TryGetValue("schema", out string[]? schemaTools) &&
+                !context.HasDescribedGroupOrAnyTool("schema", schemaTools))
+            {
+                string? hit = SchemaRawApiPatterns.FirstOrDefault(p => code.IndexOf(p, StringComparison.Ordinal) >= 0);
+                if (hit != null)
+                {
+                    return $"TOOL_DISCOVERY_REQUIRED: Raw Revit Project Parameter API ('{hit}') detected, but you have not inspected the built-in 'schema' tool folder yet. " +
+                           "Call describe_tool(group: \"schema\") first to inspect manage_project_parameters (inspect_bindings, inspect_shared_file, bind, update_binding, remove_binding), " +
                            "then prefer Tools.* over raw API. Pass allowRawApi: true only if built-in tools genuinely do not cover this step.";
                 }
             }

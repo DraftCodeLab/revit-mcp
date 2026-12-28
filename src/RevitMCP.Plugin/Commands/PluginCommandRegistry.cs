@@ -377,6 +377,19 @@ namespace RevitMCP.Plugin.Commands
                     Warnings = res.Warnings
                 }));
 
+            // 21. manage_project_parameters
+            registry.Register(new PluginCommand<ManageProjectParametersRequest, ManageProjectParametersResult>(
+                "manage_project_parameters",
+                isReadOnly: false,
+                (ctx, req) => ManageProjectParametersHandler.Execute(ctx.App, req),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    AffectedElementIds = res.AffectedElementIds,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
             return registry;
         }
 

@@ -153,4 +153,41 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                 cancellationToken).ConfigureAwait(false);
         }
     }
+
+    public class ManageProjectParametersIpcHandler : IIpcHandler
+    {
+        private readonly IpcContext _context;
+
+        public ManageProjectParametersIpcHandler(IpcContext context)
+        {
+            _context = context ?? throw new ArgumentNullException(nameof(context));
+        }
+
+        public string Method => "manage_project_parameters";
+        public bool RequiresIdleUi => true;
+
+        public async Task<JsonRpcResponse> HandleAsync(JsonRpcRequest request, CancellationToken cancellationToken)
+        {
+            if (!IpcRequestHelper.TryParseParams<ManageProjectParametersRequest>(request, Method, out var req, out var errorResponse))
+            {
+                return errorResponse!;
+            }
+
+            string action = (req.Action ?? "inspect_bindings").Trim().ToLowerInvariant();
+            bool readOnly = action == "inspect_bindings" || action == "inspect_shared_file";
+            int itemCount = req.Items?.Count ?? 1;
+            string summary = HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "project_parameters", itemCount);
+            string agent = HumanFriendlyNaming.ResolveAgentName(req.AgentName);
+
+            return await IpcRequestHelper.DispatchWithActivityAsync(
+                _context,
+                request.Id,
+                agent,
+                summary,
+                app => ManageProjectParametersHandler.Execute(app, req),
+                res => (res.Success, res.AffectedElementIds, res.ErrorMessage),
+                cancellationToken,
+                readOnly: readOnly).ConfigureAwait(false);
+        }
+    }
 }
