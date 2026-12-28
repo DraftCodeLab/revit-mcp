@@ -12,7 +12,7 @@ namespace RevitMCP.Cli.Mcp.Tools
         public string Name => "manage_dimensions";
 
         public string Description =>
-            "Inspect, create, batch-create, and adjust dimensions in a Revit view (plans, sections, elevations, drafting views). " +
+            "Inspect, create, batch-create, and adjust dimensions in a Revit view (plans, sections, elevations, drafting views, and 3D views). " +
             "ALWAYS prefer this tool (especially 'create_linear_batch' and 'adjust_text_batch') over 'execute_csharp' for dimensioning — " +
             "it automatically handles Revit 2023 linked-element references (:0:RVTLINK), DetailLevel.Fine face extraction, " +
             "deterministic autoStagger of tight labels, inter-dimension text overlap detection, and single-transaction Undo. " +

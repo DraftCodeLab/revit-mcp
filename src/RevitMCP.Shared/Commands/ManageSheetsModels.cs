@@ -87,6 +87,8 @@ namespace RevitMCP.Shared.Commands
         public bool IsPerspective { get; set; }
         /// <summary>Lock or unlock 3D view orientation (locking is required in Revit before placing tags on a 3D view).</summary>
         public bool? LockOrientation { get; set; }
+        /// <summary>Explicit confirmation to unlock a locked 3D view that already has tags (Revit deletes all 3D tags on unlock; default false).</summary>
+        public bool AllowUnlockWithTags { get; set; }
         /// <summary>Enable or disable SectionBox on 3D view.</summary>
         public bool? SectionBoxActive { get; set; }
         /// <summary>Explicit 3D SectionBox min corner in mm (model coordinates).</summary>

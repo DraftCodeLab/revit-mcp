@@ -60,12 +60,13 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                 case ViewType.Detail:
                 case ViewType.DraftingView:
                 case ViewType.Legend:
+                case ViewType.ThreeD:
                     return;
 
                 default:
                     throw new InvalidOperationException(
                         $"View [{view.Id.ToLongId()}] '{view.Name}' has unsupported ViewType '{view.ViewType}'. " +
-                        "Supported view types: FloorPlan, CeilingPlan, EngineeringPlan, AreaPlan, Section, Elevation, Detail, DraftingView, Legend.");
+                        "Supported view types: FloorPlan, CeilingPlan, EngineeringPlan, AreaPlan, Section, Elevation, Detail, DraftingView, Legend, ThreeD.");
             }
         }
 

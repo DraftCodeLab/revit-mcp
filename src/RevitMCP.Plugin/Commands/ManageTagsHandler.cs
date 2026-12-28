@@ -302,8 +302,8 @@ namespace RevitMCP.Plugin.Commands
                     {
                         Severity = "Warning",
                         Message = $"{blankOrQuestionTags} created tag(s) display '?' or empty text (this tag family reads a blank/different parameter). " +
-                                  "DO NOT edit tag .rfa families (Revit API cannot edit Tag Labels) and DO NOT invent/overwrite model element parameters unless the user explicitly asked for it. " +
-                                  "Either pick another matching tagTypeId from SQL table tag_types, or report the blank parameter to the user."
+                                  "DO NOT open/edit tag .rfa families (do not call EditFamily; Revit API cannot edit Tag Labels) and DO NOT invent/overwrite model element parameters unless the user explicitly asked for it. " +
+                                  "Instead, pick another loaded tagTypeId from SQL table tag_types (including Multi-Category tags with built_in_category='OST_MultiCategoryTags'), or report the blank parameter to the user."
                     });
                 }
 

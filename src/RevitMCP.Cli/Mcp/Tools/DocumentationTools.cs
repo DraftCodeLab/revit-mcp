@@ -189,15 +189,16 @@ namespace RevitMCP.Cli.Mcp.Tools
                 viewFamilyTypeId = new { type = "integer", description = "Optional ViewFamilyType ID." },
                 viewFamilyTypeName = new { type = "string", description = "Optional ViewFamilyType name." },
                 isPerspective = new { type = "boolean", description = "Create perspective 3D view instead of isometric for 'create_3d_view' (default false)." },
-                lockOrientation = new { type = "boolean", description = "Lock (true) or unlock (false) 3D view orientation. Required (true) in Revit before placing tags on a 3D view." },
-                sectionBoxActive = new { type = "boolean", description = "Enable or disable 3D SectionBox." },
+                lockOrientation = new { type = "boolean", description = "Lock (true) or unlock (false) 3D view orientation. Required (true) in Revit before placing tags on a 3D view. Note: unlocking deletes existing 3D tags." },
+                allowUnlockWithTags = new { type = "boolean", description = "Explicitly allow unlocking a locked 3D view that already contains tags (default false; Revit deletes all 3D tags on unlock). Omit camera fields to update only sectionBox or workPlaneElevationMm without unlocking." },
+                sectionBoxActive = new { type = "boolean", description = "Enable or disable 3D SectionBox (can be updated without passing camera fields or unlocking)." },
                 sectionBoxMinMm = new { type = "object", description = "{ x, y, z } 3D SectionBox min corner in mm." },
                 sectionBoxMaxMm = new { type = "object", description = "{ x, y, z } 3D SectionBox max corner in mm." },
                 cameraPreset = new { type = "string", description = "3D camera preset: 'iso_ne', 'iso_nw', 'iso_se', 'iso_sw', 'front', 'back', 'left', 'right', or 'top'.", @enum = new[] { "iso_ne", "iso_nw", "iso_se", "iso_sw", "front", "back", "left", "right", "top" } },
                 eyeMm = new { type = "object", description = "{ x, y, z } custom 3D camera eye position in mm." },
                 targetMm = new { type = "object", description = "{ x, y, z } custom 3D camera target position in mm." },
                 upDirection = new { type = "object", description = "Optional { x, y, z } 3D camera up vector (auto-orthogonalized against forward)." },
-                workPlaneElevationMm = new { type = "number", description = "Optional horizontal SketchPlane elevation Z in mm for 3D view dimensions." }
+                workPlaneElevationMm = new { type = "number", description = "Optional horizontal SketchPlane elevation Z in mm for 3D view dimensions (can be updated on a locked 3D view without passing camera fields or unlocking)." }
             },
             required = new[] { "actionSummary", "action" }
         };

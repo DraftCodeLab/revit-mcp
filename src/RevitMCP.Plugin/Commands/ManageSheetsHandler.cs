@@ -1323,18 +1323,14 @@ namespace RevitMCP.Plugin.Commands
                 view3d.IsSectionBoxActive = request.SectionBoxActive.Value;
             }
 
-            // 2. Camera orientation (unlock temporarily if locked)
+            // 2. Camera orientation (avoid unlocking if orientation is unchanged, and guard existing 3D tags)
             bool wantsCameraChange = (request.EyeMm != null && request.TargetMm != null) ||
                                      !string.IsNullOrWhiteSpace(request.CameraPreset);
             bool wasLocked = view3d.IsLocked;
+            bool cameraActuallyChanged = false;
 
             if (wantsCameraChange)
             {
-                if (wasLocked)
-                {
-                    view3d.Unlock();
-                }
-
                 View3DMath.CameraOrientation cam;
                 if (request.EyeMm != null && request.TargetMm != null)
                 {
@@ -1349,11 +1345,23 @@ namespace RevitMCP.Plugin.Commands
                     cam = View3DMath.BuildFromPreset(request.CameraPreset!, cx, cy, cz, spanMm);
                 }
 
-                var orient = new ViewOrientation3D(
+                var targetOrient = new ViewOrientation3D(
                     new XYZ(cam.EyeX * MmToFeet, cam.EyeY * MmToFeet, cam.EyeZ * MmToFeet),
                     new XYZ(cam.UpX, cam.UpY, cam.UpZ),
                     new XYZ(cam.ForwardX, cam.ForwardY, cam.ForwardZ));
-                view3d.SetOrientation(orient);
+
+                bool isSameOrientation = !isNewView && AreOrientationsEquivalent(view3d.GetOrientation(), targetOrient);
+                if (!isSameOrientation)
+                {
+                    if (wasLocked)
+                    {
+                        EnsureSafeToUnlock3DView(doc, view3d, request.AllowUnlockWithTags);
+                        view3d.Unlock();
+                    }
+
+                    view3d.SetOrientation(targetOrient);
+                    cameraActuallyChanged = true;
+                }
             }
 
             // 3. WorkPlane (SketchPlane) for 3D dimensions
@@ -1386,12 +1394,42 @@ namespace RevitMCP.Plugin.Commands
                 }
                 else if (view3d.IsLocked)
                 {
+                    EnsureSafeToUnlock3DView(doc, view3d, request.AllowUnlockWithTags);
                     view3d.Unlock();
                 }
             }
-            else if (wantsCameraChange && wasLocked && view3d.CanSaveOrientation())
+            else if (cameraActuallyChanged && wasLocked && view3d.CanSaveOrientation())
             {
                 view3d.SaveOrientationAndLock();
+            }
+        }
+
+        private static bool AreOrientationsEquivalent(ViewOrientation3D current, ViewOrientation3D target)
+        {
+            if (current == null || target == null) return false;
+            const double eyeToleranceFt = 1e-3; // ~0.3 mm
+            const double dirDotTolerance = 0.999999;
+
+            if (current.EyePosition.DistanceTo(target.EyePosition) > eyeToleranceFt) return false;
+            if (current.ForwardDirection.Normalize().DotProduct(target.ForwardDirection.Normalize()) < dirDotTolerance) return false;
+            if (current.UpDirection.Normalize().DotProduct(target.UpDirection.Normalize()) < dirDotTolerance) return false;
+            return true;
+        }
+
+        private static void EnsureSafeToUnlock3DView(Document doc, View3D view3d, bool allowUnlockWithTags)
+        {
+            if (allowUnlockWithTags) return;
+
+            int tagCount = new FilteredElementCollector(doc, view3d.Id)
+                .OfClass(typeof(IndependentTag))
+                .GetElementCount();
+
+            if (tagCount > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Cannot unlock 3D view [{view3d.Id.ToLongId()}] '{view3d.Name}' because it contains {tagCount} tag(s) and Revit deletes all 3D tags on unlock. " +
+                    "To update only workPlaneElevationMm or sectionBox without unlocking, omit cameraPreset/eyeMm/targetMm and lockOrientation: false. " +
+                    "If you intentionally want to re-orient the camera and delete existing tags, pass allowUnlockWithTags: true.");
             }
         }
 
