@@ -166,6 +166,9 @@ namespace RevitMCP.Plugin.Commands
                 else
                 {
                     TagMode revitTagMode = mode == "by_material" ? TagMode.TM_ADDBY_MATERIAL : TagMode.TM_ADDBY_CATEGORY;
+                    string resolvedStyle = string.IsNullOrWhiteSpace(request.LeaderStyle) ? "shelf" : request.LeaderStyle!.Trim().ToLowerInvariant();
+                    bool calibrateLeaderWithBBox = request.HasLeader && resolvedStyle != "default" && resolvedStyle != "revit";
+                    var pendingLeaders = new List<(IndependentTag Tag, XYZ Anchor)>();
 
                     foreach (long rawId in request.ElementIds.Distinct())
                     {
@@ -216,16 +219,16 @@ namespace RevitMCP.Plugin.Commands
                                 elem,
                                 linkInstance,
                                 headPoint,
-                                request.HasLeader,
+                                calibrateLeaderWithBBox ? false : request.HasLeader,
                                 revitTagMode,
                                 orientation,
                                 requestedSymbol);
 
                             if (createdTag != null)
                             {
-                                if (createdTag is IndependentTag itTag && request.HasLeader)
+                                if (createdTag is IndependentTag itTag && calibrateLeaderWithBBox)
                                 {
-                                    ApplyLeaderStyle(itTag, view, anchor, request.LeaderStyle, request.LeaderShelfMm, request.LeaderEndCondition);
+                                    pendingLeaders.Add((itTag, anchor));
                                 }
                                 long tagId = createdTag.Id.ToLongId();
                                 createdIds.Add(tagId);
@@ -255,6 +258,16 @@ namespace RevitMCP.Plugin.Commands
                                 Success = false,
                                 Message = ex.Message
                             });
+                        }
+                    }
+                    if (pendingLeaders.Count > 0)
+                    {
+                        doc.Regenerate();
+                        foreach (var (itTag, anchorPt) in pendingLeaders)
+                        {
+                            UvBoxMm? pureBox = TryGetUvBox(itTag, view);
+                            itTag.HasLeader = true;
+                            ApplyLeaderStyle(doc, itTag, view, anchorPt, pureBox, request.LeaderStyle, request.LeaderShelfMm, request.LeaderEndCondition);
                         }
                     }
                 }
@@ -750,7 +763,7 @@ namespace RevitMCP.Plugin.Commands
                         else if (tag.HasLeader)
                         {
                             XYZ? anchorHint = TryGetTaggedElementAnchor(doc, tag, view);
-                            ApplyLeaderStyle(tag, view, anchorHint, request.LeaderStyle, request.LeaderShelfMm, request.LeaderEndCondition);
+                            ApplyLeaderStyle(doc, tag, view, anchorHint, null, request.LeaderStyle, request.LeaderShelfMm, request.LeaderEndCondition);
                         }
 
                         updatedIds.Add(rawId);
@@ -915,7 +928,7 @@ namespace RevitMCP.Plugin.Commands
                             SetTagHead(tagElem, newHead, enableLeader: true);
                             if (tagElem is IndependentTag itMoved)
                             {
-                                ApplyLeaderStyle(itMoved, view, origHead, leaderStyle, leaderShelfMm, leaderEndCondition);
+                                ApplyLeaderStyle(doc, itMoved, view, origHead, null, leaderStyle, leaderShelfMm, leaderEndCondition);
                             }
                             fixedBoxes.Add((tagElem.Id.ToLongId(), candidateBox));
                             staggered++;
@@ -1153,67 +1166,143 @@ namespace RevitMCP.Plugin.Commands
         }
 
         private static void ApplyLeaderStyle(
+            Document doc,
             IndependentTag tag,
             View view,
             XYZ? anchorHint,
+            UvBoxMm? pureBoxNoLeader,
             string? leaderStyle,
             double? shelfPaperMm,
             string? endCondition)
         {
             if (!tag.HasLeader) return;
 
-            if (!string.IsNullOrWhiteSpace(endCondition))
+            string style = string.IsNullOrWhiteSpace(leaderStyle) ? "shelf" : leaderStyle!.Trim().ToLowerInvariant();
+            if (style == "default" || style == "revit")
             {
-                string ec = endCondition!.Trim().ToLowerInvariant();
-                try
-                {
-                    if (ec == "free") tag.LeaderEndCondition = LeaderEndCondition.Free;
-                    else if (ec == "attached") tag.LeaderEndCondition = LeaderEndCondition.Attached;
-                }
-                catch { }
+                ApplyLeaderEndCondition(tag, endCondition);
+                return;
             }
 
-            string style = string.IsNullOrWhiteSpace(leaderStyle) ? "shelf" : leaderStyle!.Trim().ToLowerInvariant();
-            if (style == "default" || style == "revit") return;
+            // Capture current free end before toggling HasLeader for BBox calibration
+            LeaderEndCondition prevCond = tag.LeaderEndCondition;
+            XYZ? savedFreeEnd = TryGetLeaderEnd(tag);
 
-            XYZ head = tag.TagHeadPosition;
-            XYZ? endPt = TryGetLeaderEnd(tag) ?? anchorHint;
-            if (endPt == null) return;
+            if (pureBoxNoLeader == null && style != "straight")
+            {
+                try
+                {
+                    tag.HasLeader = false;
+                    doc.Regenerate();
+                    pureBoxNoLeader = TryGetUvBox(tag, view);
+                    tag.HasLeader = true;
+                    if (prevCond == LeaderEndCondition.Free && savedFreeEnd != null)
+                    {
+                        tag.LeaderEndCondition = LeaderEndCondition.Free;
+                        TrySetLeaderEnd(tag, savedFreeEnd);
+                    }
+                }
+                catch
+                {
+                    try { tag.HasLeader = true; } catch { }
+                }
+            }
 
-            if (head.DistanceTo(endPt) < 1e-4) return;
+            ApplyLeaderEndCondition(tag, endCondition);
 
             if (style == "straight")
             {
-                // Collinear midpoint produces a strictly straight leader line without a kink
-                XYZ mid = (endPt + head) * 0.5;
-                TrySetLeaderElbow(tag, mid);
+                // Keep leader strictly straight (no elbow kink): clear any existing elbow by toggling HasLeader
+                try
+                {
+                    tag.HasLeader = false;
+                    tag.HasLeader = true;
+                    if (tag.LeaderEndCondition == LeaderEndCondition.Free && savedFreeEnd != null)
+                    {
+                        TrySetLeaderEnd(tag, savedFreeEnd);
+                    }
+                }
+                catch { }
                 return;
             }
 
-            // Default 'shelf' / 'elbow': clean angled leg from element to elbow + strictly horizontal shelf to tag head
+            // 'shelf' / 'elbow': align elbow.V to pure graphic BoundingBox centerV and place elbow.U
+            // strictly outside the nearest BoundingBox edge (minU - shelf or maxU + shelf) on the same view-depth plane.
+            XYZ head = tag.TagHeadPosition;
+            XYZ? endPt = savedFreeEnd ?? TryGetLeaderEnd(tag) ?? anchorHint;
+            if (endPt == null) return;
+            if (head.DistanceTo(endPt) < 1e-4) return;
+
+            XYZ origin = view.Origin;
             XYZ right = view.RightDirection;
-            double du = (head - endPt).DotProduct(right);
-            if (Math.Abs(du) < 1e-3)
-            {
-                // Directly above/below anchor -> straight vertical leader
-                TrySetLeaderElbow(tag, (endPt + head) * 0.5);
-                return;
-            }
+            XYZ up = view.UpDirection;
+            XYZ viewDir = view.ViewDirection;
 
-            double sign = du >= 0 ? 1.0 : -1.0;
+            double headU = (head - origin).DotProduct(right) * FeetToMm;
+            double headV = (head - origin).DotProduct(up) * FeetToMm;
+            double headW = (head - origin).DotProduct(viewDir) * FeetToMm;
+            double endU = (endPt - origin).DotProduct(right) * FeetToMm;
+
+            double minU = pureBoxNoLeader?.MinU ?? headU;
+            double maxU = pureBoxNoLeader?.MaxU ?? headU;
+            double centerV = pureBoxNoLeader != null
+                ? (pureBoxNoLeader.MinV + pureBoxNoLeader.MaxV) * 0.5
+                : headV;
+            double boxCenterU = (minU + maxU) * 0.5;
+
             double paperMm = Math.Max(2.0, shelfPaperMm ?? 6.0);
             double scale = Math.Max(1, view.Scale);
-            double desiredShelfFt = paperMm * scale * MmToFeet;
-            double shelfFt = Math.Min(desiredShelfFt, Math.Abs(du) * 0.8);
-            if (shelfFt < 1e-4)
+            double desiredShelfMm = paperMm * scale;
+
+            double elbowU;
+            if (boxCenterU >= endU)
             {
-                TrySetLeaderElbow(tag, (endPt + head) * 0.5);
-                return;
+                double avail = minU - endU;
+                double usedShelf = Math.Min(desiredShelfMm, Math.Max(0.0, avail * 0.8));
+                elbowU = minU - usedShelf;
+            }
+            else
+            {
+                double avail = endU - maxU;
+                double usedShelf = Math.Min(desiredShelfMm, Math.Max(0.0, avail * 0.8));
+                elbowU = maxU + usedShelf;
             }
 
-            // Elbow sits strictly on the same horizontal V as TagHeadPosition -> crisp horizontal shelf
-            XYZ elbow = head - right * (sign * shelfFt);
+            XYZ elbow = origin
+                + right * (elbowU * MmToFeet)
+                + up * (centerV * MmToFeet)
+                + viewDir * (headW * MmToFeet);
+
             TrySetLeaderElbow(tag, elbow);
+        }
+
+        private static void ApplyLeaderEndCondition(IndependentTag tag, string? endCondition)
+        {
+            if (string.IsNullOrWhiteSpace(endCondition)) return;
+            string ec = endCondition!.Trim().ToLowerInvariant();
+            try
+            {
+                if (ec == "free") tag.LeaderEndCondition = LeaderEndCondition.Free;
+                else if (ec == "attached") tag.LeaderEndCondition = LeaderEndCondition.Attached;
+            }
+            catch { }
+        }
+
+        private static void TrySetLeaderEnd(IndependentTag tag, XYZ endPt)
+        {
+            try
+            {
+#if REVIT_2019 || REVIT_2020 || REVIT_2021
+                tag.LeaderEnd = endPt;
+#else
+                IList<Reference> refs = tag.GetTaggedReferences();
+                if (refs != null && refs.Count > 0)
+                {
+                    tag.SetLeaderEnd(refs[0], endPt);
+                }
+#endif
+            }
+            catch { }
         }
 
         private static XYZ? GetTagHead(Element tagElem)
