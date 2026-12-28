@@ -37,6 +37,20 @@ namespace RevitMCP.Shared.Commands
         /// <summary>Whether to add a leader line (default false).</summary>
         public bool HasLeader { get; set; }
 
+        /// <summary>
+        /// Leader line geometry when HasLeader is true:
+        /// 'shelf' (default — clean angled leg + strictly horizontal shelf to tag text),
+        /// 'straight' (single straight line with no kink),
+        /// or 'default' (Revit built-in leader elbow).
+        /// </summary>
+        public string? LeaderStyle { get; set; }
+
+        /// <summary>Horizontal shelf length in paper-space mm for leaderStyle='shelf' (default 6.0 mm on sheet).</summary>
+        public double? LeaderShelfMm { get; set; }
+
+        /// <summary>Optional leader end condition: 'attached' (default) or 'free'.</summary>
+        public string? LeaderEndCondition { get; set; }
+
         /// <summary>Optional offset of tag head from element center in view UV coordinates (mm).</summary>
         public UvOffsetMm? OffsetUvMm { get; set; }
 

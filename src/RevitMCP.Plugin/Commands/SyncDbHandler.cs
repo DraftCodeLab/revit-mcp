@@ -2450,14 +2450,15 @@ namespace RevitMCP.Plugin.Commands
             {
                 if (cat == null) return null;
                 long raw = cat.Id.ToLongId();
-                if (raw >= int.MinValue && raw <= int.MaxValue)
+                try
                 {
-                    int intId = (int)raw;
-                    if (Enum.IsDefined(typeof(BuiltInCategory), intId))
+                    var bic = (BuiltInCategory)raw;
+                    if (Enum.IsDefined(typeof(BuiltInCategory), bic))
                     {
-                        return ((BuiltInCategory)intId).ToString();
+                        return bic.ToString();
                     }
                 }
+                catch { }
                 return null;
             }
 

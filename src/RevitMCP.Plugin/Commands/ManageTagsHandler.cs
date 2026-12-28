@@ -223,6 +223,10 @@ namespace RevitMCP.Plugin.Commands
 
                             if (createdTag != null)
                             {
+                                if (createdTag is IndependentTag itTag && request.HasLeader)
+                                {
+                                    ApplyLeaderStyle(itTag, view, anchor, request.LeaderStyle, request.LeaderShelfMm, request.LeaderEndCondition);
+                                }
                                 long tagId = createdTag.Id.ToLongId();
                                 createdIds.Add(tagId);
                                 createdTags.Add(createdTag);
@@ -258,7 +262,7 @@ namespace RevitMCP.Plugin.Commands
                 if (request.AutoStagger && createdTags.Count > 0)
                 {
                     doc.Regenerate();
-                    result.StaggeredCount = AutoStaggerTags(doc, view, createdTags, request.StaggerStepMm);
+                    result.StaggeredCount = AutoStaggerTags(doc, view, createdTags, request.StaggerStepMm, request.LeaderStyle, request.LeaderShelfMm, request.LeaderEndCondition);
                 }
                 else if (createdTags.Count > 0)
                 {
@@ -524,9 +528,9 @@ namespace RevitMCP.Plugin.Commands
             if (elemCat != null)
             {
                 long rawCat = elemCat.Id.ToLongId();
-                if (rawCat >= int.MinValue && rawCat <= int.MaxValue && Enum.IsDefined(typeof(BuiltInCategory), (int)rawCat))
+                BuiltInCategory elemBic = (BuiltInCategory)rawCat;
+                if (Enum.IsDefined(typeof(BuiltInCategory), elemBic))
                 {
-                    var elemBic = (BuiltInCategory)(int)rawCat;
                     if (ElementToTagCategoryMap.TryGetValue(elemBic, out BuiltInCategory mappedTagBic))
                     {
                         FamilySymbol? exact = FindFirstTagSymbolOfCategory(doc, mappedTagBic);
@@ -743,6 +747,11 @@ namespace RevitMCP.Plugin.Commands
                             XYZ elbow = UvToWorld(view, request.LeaderElbowUvMm.U, request.LeaderElbowUvMm.V);
                             TrySetLeaderElbow(tag, elbow);
                         }
+                        else if (tag.HasLeader)
+                        {
+                            XYZ? anchorHint = TryGetTaggedElementAnchor(doc, tag, view);
+                            ApplyLeaderStyle(tag, view, anchorHint, request.LeaderStyle, request.LeaderShelfMm, request.LeaderEndCondition);
+                        }
 
                         updatedIds.Add(rawId);
                     }
@@ -829,7 +838,14 @@ namespace RevitMCP.Plugin.Commands
             result.Message = $"Deleted {result.DeletedCount} tag element(s).";
         }
 
-        private static int AutoStaggerTags(Document doc, View view, List<Element> createdTags, double? staggerStepMm)
+        private static int AutoStaggerTags(
+            Document doc,
+            View view,
+            List<Element> createdTags,
+            double? staggerStepMm,
+            string? leaderStyle = null,
+            double? leaderShelfMm = null,
+            string? leaderEndCondition = null)
         {
             double stepMm = staggerStepMm.HasValue && staggerStepMm.Value > 1.0
                 ? staggerStepMm.Value
@@ -897,6 +913,10 @@ namespace RevitMCP.Plugin.Commands
                         {
                             XYZ newHead = origHead + view.RightDirection * (shiftU * MmToFeet) + view.UpDirection * (shiftV * MmToFeet);
                             SetTagHead(tagElem, newHead, enableLeader: true);
+                            if (tagElem is IndependentTag itMoved)
+                            {
+                                ApplyLeaderStyle(itMoved, view, origHead, leaderStyle, leaderShelfMm, leaderEndCondition);
+                            }
                             fixedBoxes.Add((tagElem.Id.ToLongId(), candidateBox));
                             staggered++;
                             placed = true;
@@ -1093,6 +1113,107 @@ namespace RevitMCP.Plugin.Commands
 #endif
             }
             catch { }
+        }
+
+        private static XYZ? TryGetLeaderEnd(IndependentTag tag)
+        {
+            try
+            {
+                if (tag.LeaderEndCondition != LeaderEndCondition.Free) return null;
+#if REVIT_2019 || REVIT_2020 || REVIT_2021
+                return tag.LeaderEnd;
+#else
+                IList<Reference> refs = tag.GetTaggedReferences();
+                if (refs != null && refs.Count > 0)
+                {
+                    return tag.GetLeaderEnd(refs[0]);
+                }
+#endif
+            }
+            catch { }
+            return null;
+        }
+
+        private static XYZ? TryGetTaggedElementAnchor(Document doc, IndependentTag tag, View view)
+        {
+            try
+            {
+                List<long> ids = GetTaggedIds(tag);
+                if (ids.Count > 0)
+                {
+                    Element? el = doc.GetElement(ElementIdExtensions.FromLongId(ids[0]));
+                    if (el != null)
+                    {
+                        return TryGetElementAnchor(el, view, Transform.Identity);
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static void ApplyLeaderStyle(
+            IndependentTag tag,
+            View view,
+            XYZ? anchorHint,
+            string? leaderStyle,
+            double? shelfPaperMm,
+            string? endCondition)
+        {
+            if (!tag.HasLeader) return;
+
+            if (!string.IsNullOrWhiteSpace(endCondition))
+            {
+                string ec = endCondition!.Trim().ToLowerInvariant();
+                try
+                {
+                    if (ec == "free") tag.LeaderEndCondition = LeaderEndCondition.Free;
+                    else if (ec == "attached") tag.LeaderEndCondition = LeaderEndCondition.Attached;
+                }
+                catch { }
+            }
+
+            string style = string.IsNullOrWhiteSpace(leaderStyle) ? "shelf" : leaderStyle!.Trim().ToLowerInvariant();
+            if (style == "default" || style == "revit") return;
+
+            XYZ head = tag.TagHeadPosition;
+            XYZ? endPt = TryGetLeaderEnd(tag) ?? anchorHint;
+            if (endPt == null) return;
+
+            if (head.DistanceTo(endPt) < 1e-4) return;
+
+            if (style == "straight")
+            {
+                // Collinear midpoint produces a strictly straight leader line without a kink
+                XYZ mid = (endPt + head) * 0.5;
+                TrySetLeaderElbow(tag, mid);
+                return;
+            }
+
+            // Default 'shelf' / 'elbow': clean angled leg from element to elbow + strictly horizontal shelf to tag head
+            XYZ right = view.RightDirection;
+            double du = (head - endPt).DotProduct(right);
+            if (Math.Abs(du) < 1e-3)
+            {
+                // Directly above/below anchor -> straight vertical leader
+                TrySetLeaderElbow(tag, (endPt + head) * 0.5);
+                return;
+            }
+
+            double sign = du >= 0 ? 1.0 : -1.0;
+            double paperMm = Math.Max(2.0, shelfPaperMm ?? 6.0);
+            double scale = Math.Max(1, view.Scale);
+            double desiredShelfFt = paperMm * scale * MmToFeet;
+            double shelfFt = Math.Min(desiredShelfFt, Math.Abs(du) * 0.8);
+            if (shelfFt < 1e-4)
+            {
+                TrySetLeaderElbow(tag, (endPt + head) * 0.5);
+                return;
+            }
+
+            // Elbow sits strictly on the same horizontal V as TagHeadPosition -> crisp horizontal shelf
+            XYZ elbow = head - right * (sign * shelfFt);
+            TrySetLeaderElbow(tag, elbow);
         }
 
         private static XYZ? GetTagHead(Element tagElem)
