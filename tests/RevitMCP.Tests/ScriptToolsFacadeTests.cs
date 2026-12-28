@@ -1050,5 +1050,42 @@ namespace RevitMCP.Tests
             Assert.Equal(800493L, captured.FamilyId);
             Assert.True(captured.Activate);
         }
+
+        [Fact]
+        public void ExecuteCSharp_CheckTransactionNameConflict_BlocksNestedTransactionsAndAllowsPlainCode()
+        {
+            // No transactionName -> always allowed
+            Assert.Null(ExecuteCSharpTool.CheckTransactionNameConflict(null, "Tools.Call<object>(\"manage_sheets\", new { });"));
+            Assert.Null(ExecuteCSharpTool.CheckTransactionNameConflict("   ", "using (var t = new Transaction(Doc, \"x\")) { }"));
+
+            // Plain API code without nested transactions -> allowed
+            Assert.Null(ExecuteCSharpTool.CheckTransactionNameConflict("Set mark", "var p = el.LookupParameter(\"Mark\"); p.Set(\"C1\");"));
+
+            // Mentions only in comments -> allowed
+            Assert.Null(ExecuteCSharpTool.CheckTransactionNameConflict(
+                "Set mark",
+                "// Do not use Tools.Call or new Transaction(Doc, \"x\") here\n/* WithTransaction(\"y\", () => {}) */\nreturn Doc.Title;"));
+
+            // Conflicts with Tools.*, manual Transaction, TransactionGroup, WithTransaction, WithTransactionGroup
+            string? toolsErr = ExecuteCSharpTool.CheckTransactionNameConflict("Create 3D", "var r = Tools.Call<ManageSheetsResult>(\"manage_sheets\", new { });");
+            Assert.NotNull(toolsErr);
+            Assert.Contains("TRANSACTION_CONFLICT", toolsErr);
+
+            string? manualTxErr = ExecuteCSharpTool.CheckTransactionNameConflict("Create type", "using (var t = new Transaction(Doc, \"inner\")) { t.Start(); t.Commit(); }");
+            Assert.NotNull(manualTxErr);
+            Assert.Contains("TRANSACTION_CONFLICT", manualTxErr);
+
+            string? manualTgErr = ExecuteCSharpTool.CheckTransactionNameConflict("Outer", "using (var tg = new Autodesk.Revit.DB.TransactionGroup(Doc, \"g\")) { }");
+            Assert.NotNull(manualTgErr);
+            Assert.Contains("TRANSACTION_CONFLICT", manualTgErr);
+
+            string? withTxErr = ExecuteCSharpTool.CheckTransactionNameConflict("Outer", "context.WithTransaction(\"inner\", () => { });");
+            Assert.NotNull(withTxErr);
+            Assert.Contains("TRANSACTION_CONFLICT", withTxErr);
+
+            string? withTgErr = ExecuteCSharpTool.CheckTransactionNameConflict("Outer", "context.WithTransactionGroup<int>(\"inner\", () => 1);");
+            Assert.NotNull(withTgErr);
+            Assert.Contains("TRANSACTION_CONFLICT", withTgErr);
+        }
     }
 }

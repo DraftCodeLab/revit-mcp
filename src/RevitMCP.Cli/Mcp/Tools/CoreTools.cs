@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using RevitMCP.Cli.Diagnostics;
@@ -225,6 +226,13 @@ namespace RevitMCP.Cli.Mcp.Tools
                 }
             }
 
+            string? transactionName = arguments?["transactionName"]?.GetValue<string>();
+            string? txConflictError = CheckTransactionNameConflict(transactionName, effectiveCode);
+            if (txConflictError != null)
+            {
+                return context.FormatMcpErrorResult(idValue, txConflictError);
+            }
+
             bool allowRawApi = arguments?["allowRawApi"]?.GetValue<bool>() ?? false;
             string? gateError = CheckRawApiDiscoveryGate(context, effectiveCode, allowRawApi);
             if (gateError != null)
@@ -240,7 +248,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 ScriptPath = resolvedScriptPath,
                 ActionSummary = actionSummary,
                 AgentName = arguments?["agentName"]?.GetValue<string>(),
-                TransactionName = arguments?["transactionName"]?.GetValue<string>(),
+                TransactionName = transactionName,
                 DryRun = arguments?["dryRun"]?.GetValue<bool>() ?? false
             };
 
@@ -396,6 +404,39 @@ namespace RevitMCP.Cli.Mcp.Tools
             "SetElementOverrides",
             "NewDimension"
         };
+
+        private static readonly Regex StripCommentsRegex = new Regex(
+            @"//[^\r\n]*|/\*[\s\S]*?\*/",
+            RegexOptions.Compiled);
+
+        private static readonly Regex NestedTransactionConflictRegex = new Regex(
+            @"\bTools\s*\.|\bnew\s+(?:Autodesk\.Revit\.DB\.)?Transaction(?:Group)?\s*\(|\bWithTransaction(?:Group)?\s*(?:<[^>]+>)?\s*\(",
+            RegexOptions.Compiled);
+
+        /// <summary>
+        /// Rejects execute_csharp calls that pass an enclosing <paramref name="transactionName"/>
+        /// while the script itself invokes <c>Tools.*</c>, <c>WithTransaction</c>/<c>WithTransactionGroup</c>,
+        /// or constructs a manual <c>new Transaction(...)</c>/<c>new TransactionGroup(...)</c>.
+        /// </summary>
+        public static string? CheckTransactionNameConflict(string? transactionName, string code)
+        {
+            if (string.IsNullOrWhiteSpace(transactionName) || string.IsNullOrWhiteSpace(code))
+            {
+                return null;
+            }
+
+            string codeWithoutComments = StripCommentsRegex.Replace(code, " ");
+            Match match = NestedTransactionConflictRegex.Match(codeWithoutComments);
+            if (!match.Success)
+            {
+                return null;
+            }
+
+            string token = match.Value.Trim();
+            return $"TRANSACTION_CONFLICT: Do not pass 'transactionName' to execute_csharp when the script uses '{token}'. " +
+                   "'transactionName' opens an enclosing Revit Transaction automatically, which blocks nested transactions inside Tools.* or manual Transaction/TransactionGroup calls. " +
+                   "Omit 'transactionName' (Tools.* and WithTransaction manage their own transactions; wrap multiple calls in context.WithTransactionGroup(...) if you need one Undo entry).";
+        }
 
         /// <summary>
         /// One-time discovery gate: if an agent writes raw Revit API covered by a built-in tool folder

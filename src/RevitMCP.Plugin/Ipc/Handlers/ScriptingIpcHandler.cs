@@ -108,6 +108,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     };
 
                     app.Application.DocumentChanged += onDocChanged;
+                    using (SmartFailuresScope.Attach(app, scriptContext))
                     try
                     {
                         object? raw;

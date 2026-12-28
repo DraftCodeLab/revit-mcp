@@ -6,6 +6,7 @@ using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using RevitMCP.Shared.Commands;
 
@@ -1215,6 +1216,39 @@ namespace RevitMCP.Cli.Database
             }
         }
 
+        private static readonly Regex AllowedReadOnlyPragmaRegex = new Regex(
+            @"^\s*PRAGMA\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)?(?:table_info|table_xinfo)\s*\(\s*(?:[A-Za-z_][A-Za-z0-9_]*|'[^';=]+'|\""[^\"";=]+\"")\s*\)\s*;?\s*$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static string StripSqlCommentsForPragmaCheck(string sql)
+        {
+            var sb = new StringBuilder(sql.Length);
+            int i = 0;
+            int n = sql.Length;
+            while (i < n)
+            {
+                char c = sql[i];
+                if (c == '-' && i + 1 < n && sql[i + 1] == '-')
+                {
+                    i += 2;
+                    while (i < n && sql[i] != '\n') i++;
+                    sb.Append(' ');
+                    continue;
+                }
+                if (c == '/' && i + 1 < n && sql[i + 1] == '*')
+                {
+                    i += 2;
+                    while (i + 1 < n && !(sql[i] == '*' && sql[i + 1] == '/')) i++;
+                    i = Math.Min(n, i + 2);
+                    sb.Append(' ');
+                    continue;
+                }
+                sb.Append(c);
+                i++;
+            }
+            return sb.ToString();
+        }
+
         public static bool TryValidateReadOnlySql(string sql, out string? error)
         {
             error = null;
@@ -1222,6 +1256,11 @@ namespace RevitMCP.Cli.Database
             {
                 error = "SQL query must not be empty.";
                 return false;
+            }
+
+            if (AllowedReadOnlyPragmaRegex.IsMatch(StripSqlCommentsForPragmaCheck(sql)))
+            {
+                return true;
             }
 
             var tokens = new List<string>();
@@ -1310,7 +1349,10 @@ namespace RevitMCP.Cli.Database
 
                     if (ForbiddenSqlKeywords.Contains(word))
                     {
-                        error = $"Write or administrative SQL keyword '{word.ToUpperInvariant()}' is not allowed in ReadOnly query_sql.";
+                        string upper = word.ToUpperInvariant();
+                        error = upper == "PRAGMA"
+                            ? "Write or administrative SQL keyword 'PRAGMA' is not allowed in ReadOnly query_sql. Use PRAGMA table_info(<table>) or SELECT name, sql FROM sqlite_master WHERE type IN ('table','view')."
+                            : $"Write or administrative SQL keyword '{upper}' is not allowed in ReadOnly query_sql.";
                         return false;
                     }
                     continue;

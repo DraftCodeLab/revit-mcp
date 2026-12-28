@@ -221,6 +221,8 @@ namespace RevitMCP.Tests
         [InlineData("UPDATE elements SET category = 'Hacked'")]
         [InlineData("ATTACH DATABASE 'other.db' AS other")]
         [InlineData("PRAGMA journal_mode = DELETE")]
+        [InlineData("PRAGMA table_info(views); DROP TABLE elements")]
+        [InlineData("PRAGMA table_info(views) = 1")]
         [InlineData("SELECT * FROM elements; DROP TABLE elements")]
         [InlineData("/* comment */ DELETE FROM elements")]
         public void QuerySql_RejectsWriteAndAdminStatements(string maliciousSql)
@@ -236,6 +238,29 @@ namespace RevitMCP.Tests
 
             Assert.False(result.Success);
             Assert.Equal("READONLY_SQL_VIOLATION", result.ErrorCode);
+            if (maliciousSql.StartsWith("PRAGMA", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Contains("PRAGMA table_info(<table>)", result.ErrorMessage);
+            }
+        }
+
+        [Theory]
+        [InlineData("PRAGMA table_info(sheets);")]
+        [InlineData("PRAGMA table_xinfo('views')")]
+        [InlineData("/* inspect */ pragma table_info(\"viewports\")")]
+        public void QuerySql_AllowsReadOnlyPragmaTableInfo(string pragmaSql)
+        {
+            var store = new ModelDbStore(Path.Combine(_tempRoot, "db"));
+            string dump = WriteDumpFile(new[]
+            {
+                new ModelDbDumpRecord { Kind = "el", UniqueId = "e1", ElementId = 1, IsType = false, Category = "Walls", CategoryId = -2000011 }
+            });
+            Assert.True(store.ImportDump(CreatePluginResult("doc-pragma", "PragmaModel", dump, 0, 0, 1)).Success);
+
+            QuerySqlResult result = store.QuerySql(new QuerySqlRequest { Sql = pragmaSql });
+
+            Assert.True(result.Success, result.ErrorMessage);
+            Assert.True(result.RowCount > 0);
         }
 
         [Fact]
