@@ -293,8 +293,6 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 
 ## Documentation
 
-- [Living specification](docs/specs/LIVING_SPECIFICATION.md)
-- [Revit API introspection](docs/specs/API_INTROSPECTION_SPEC.md)
 - [What's new (English)](docs/whats-new/en.md) | [Что нового (Русский)](docs/whats-new/ru.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
