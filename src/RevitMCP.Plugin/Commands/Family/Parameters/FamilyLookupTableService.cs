@@ -155,8 +155,6 @@ namespace RevitMCP.Plugin.Commands
                         {
 #if REVIT_2019 || REVIT_2020 || REVIT_2021
                             existing = familyManager.AddParameter(paramName, BuiltInParameterGroup.PG_DATA, ParameterType.Text, false);
-#elif REVIT_2022 || REVIT_2023
-                            existing = familyManager.AddParameter(paramName, BuiltInParameterGroup.PG_DATA, SpecTypeId.String.Text, false);
 #else
                             existing = familyManager.AddParameter(paramName, GroupTypeId.Data, SpecTypeId.String.Text, false);
 #endif
