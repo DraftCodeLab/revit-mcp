@@ -17,6 +17,8 @@ namespace RevitMCP.Cli.Mcp.Tools
         }
 
         public string Name => "get_job_status";
+        public bool RequiresRevitInstance => false;
+        public bool BypassJobWrapper => true;
 
         public string Description =>
             "Wait for and retrieve the status or final result of a background job started when a long-running tool call exceeded " +
@@ -87,6 +89,8 @@ namespace RevitMCP.Cli.Mcp.Tools
         }
 
         public string Name => "cancel_job";
+        public bool RequiresRevitInstance => false;
+        public bool BypassJobWrapper => true;
 
         public string Description =>
             "Cancel a running background job by jobId and return its updated status.";

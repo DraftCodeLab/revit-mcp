@@ -1,0 +1,160 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:RevitMCP.App.ViewModels"
+             xmlns:conv="using:RevitMCP.App.Views.Converters"
+             xmlns:loc="using:RevitMCP.App.Localization"
+             x:Class="RevitMCP.App.Views.ActivityView"
+             x:DataType="vm:ActivityTabViewModel">
+
+    <UserControl.Resources>
+        <conv:BrushKeyConverter x:Key="BrushKeyConverter" />
+    </UserControl.Resources>
+
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="{x:Type vm:ActivityItemViewModel}">
+            <Border Classes="md-card" Padding="0" ClipToBounds="True">
+                <Grid RowDefinitions="*,Auto">
+                    <Border Grid.Row="0" Padding="16">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ToolLabel}" FontWeight="SemiBold" Foreground="{StaticResource MdPrimary}" FontSize="12" />
+                                    <TextBlock Text="{Binding TimestampText}" Foreground="{StaticResource MdOnSurfaceMuted}" FontSize="11" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding DurationText}" IsVisible="{Binding HasDuration}" Foreground="{StaticResource MdOnSurfaceMuted}" FontSize="11" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding RevitPart}" IsVisible="{Binding HasRevitPart}" Foreground="{StaticResource MdOnSurfaceMuted}" FontSize="11" VerticalAlignment="Center" />
+                                    <Border IsVisible="{Binding HasDocumentBadge}"
+                                            Background="{StaticResource MdMutedBg}"
+                                            BorderBrush="{StaticResource MdOutline}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="7,1"
+                                            VerticalAlignment="Center"
+                                            ToolTip.Tip="{Binding DocumentTooltip}"
+                                            ToolTip.ShowDelay="120">
+                                        <TextBlock Text="{Binding DocumentBadge}" Foreground="{StaticResource MdOnSurface}" FontSize="11" VerticalAlignment="Center" />
+                                    </Border>
+                                </StackPanel>
+                                <Border Grid.Column="1"
+                                        Background="{Binding StatusBgBrushKey, Converter={StaticResource BrushKeyConverter}}"
+                                        CornerRadius="10"
+                                        Padding="9,3">
+                                    <TextBlock Text="{Binding StatusText}"
+                                               Foreground="{Binding StatusBrushKey, Converter={StaticResource BrushKeyConverter}}"
+                                               FontSize="11"
+                                               FontWeight="SemiBold" />
+                                </Border>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="{Binding Summary}" FontSize="13" Foreground="{StaticResource MdOnSurface}" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding ProgressLabel}"
+                                           IsVisible="{Binding HasProgressLabel}"
+                                           FontSize="11"
+                                           Foreground="{StaticResource MdOnSurfaceMuted}"
+                                           VerticalAlignment="Center"
+                                           Margin="12,0,0,0" />
+                            </Grid>
+
+                            <Border IsVisible="{Binding HasError}"
+                                    Background="{StaticResource MdErrorBg}"
+                                    CornerRadius="8"
+                                    Padding="10,7">
+                                <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource MdError}" FontSize="11" TextWrapping="Wrap" />
+                            </Border>
+
+                            <Button Classes="md-tonal"
+                                    IsVisible="{Binding HasElements}"
+                                    Content="{Binding SelectButtonText}"
+                                    Command="{Binding SelectInRevitCommand}"
+                                    IsEnabled="{Binding CanSelectInRevit}"
+                                    Opacity="{Binding SelectButtonOpacity}"
+                                    HorizontalAlignment="Left"
+                                    ToolTip.Tip="{Binding SelectDisabledTip}"
+                                    ToolTip.ShowOnDisabled="True" />
+                        </StackPanel>
+                    </Border>
+
+                    <ProgressBar Grid.Row="1"
+                                 IsVisible="{Binding IsRunning}"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 Height="3"
+                                 MinHeight="3"
+                                 CornerRadius="0"
+                                 Background="{StaticResource MdSurfaceHigh}"
+                                 Foreground="{StaticResource MdPrimary}"
+                                 IsIndeterminate="{Binding IsIndeterminate}"
+                                 Value="{Binding ProgressPercent}" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.DataTemplates>
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="28,24,28,16">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock Text="{loc:Tr Activity.Title}" FontSize="22" FontWeight="SemiBold" />
+                <TextBlock Text="{loc:Tr Activity.Subtitle}" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" Margin="0,3,0,0" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="md-outlined" Content="{Binding ClearButtonText}" VerticalAlignment="Center" Command="{Binding ClearCommand}" />
+        </Grid>
+
+        <!-- Active Revit Project Filter (Chips or ComboBox) -->
+        <StackPanel Grid.Row="1" IsVisible="{Binding HasProjects}" Margin="0,0,0,12">
+            <ItemsControl IsVisible="{Binding UseChipSelector}" ItemsSource="{Binding ProjectItems}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:ProjectFilterItemViewModel}">
+                        <Button Classes="md-chip"
+                                Classes.selected="{Binding IsSelected}"
+                                Command="{Binding SelectCommand}"
+                                Margin="0,0,8,6">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <Ellipse Width="7" Height="7" IsVisible="{Binding ShowDot}" Fill="{Binding DotBrushKey, Converter={StaticResource BrushKeyConverter}}" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12" />
+                            </StackPanel>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <ComboBox Classes="md-select"
+                      IsVisible="{Binding UseComboSelector}"
+                      ItemsSource="{Binding ProjectItems}"
+                      SelectedItem="{Binding SelectedProjectItem, Mode=TwoWay}"
+                      IsDropDownOpen="{Binding IsProjectDropDownOpen, Mode=TwoWay}"
+                      MinWidth="260"
+                      MaxDropDownHeight="320"
+                      Margin="0,0,0,4">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:ProjectFilterItemViewModel}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Ellipse Width="7" Height="7" IsVisible="{Binding ShowDot}" Fill="{Binding DotBrushKey, Converter={StaticResource BrushKeyConverter}}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </StackPanel>
+
+        <!-- Status Filter Chips -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,14">
+            <Button Classes="md-chip" Classes.selected="{Binding FilterAllSelected}" Content="{loc:Tr Activity.FilterAll}" Command="{Binding SetFilterCommand}" CommandParameter="all" />
+            <Button Classes="md-chip" Classes.selected="{Binding FilterRunningSelected}" Content="{loc:Tr Activity.FilterRunning}" Command="{Binding SetFilterCommand}" CommandParameter="running" />
+            <Button Classes="md-chip" Classes.selected="{Binding FilterErrorsSelected}" Content="{loc:Tr Activity.FilterErrors}" Command="{Binding SetFilterCommand}" CommandParameter="errors" />
+        </StackPanel>
+
+        <!-- Activity Feed (Virtualized) -->
+        <Grid Grid.Row="3">
+            <Border Classes="md-card" IsVisible="{Binding IsEmpty}" VerticalAlignment="Top">
+                <TextBlock Text="{Binding EmptyText}" Foreground="{StaticResource MdOnSurfaceMuted}" FontSize="13" TextWrapping="Wrap" />
+            </Border>
+            <ListBox Classes="md-vlist" IsVisible="{Binding HasItems}" ItemsSource="{Binding FilteredItems}" />
+        </Grid>
+    </Grid>
+</UserControl>

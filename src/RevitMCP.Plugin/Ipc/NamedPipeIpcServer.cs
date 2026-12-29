@@ -9,9 +9,11 @@ using RevitMCP.Plugin.Commands;
 using RevitMCP.Plugin.Core;
 using RevitMCP.Plugin.Ipc.Handlers;
 using RevitMCP.Plugin.Logging;
+using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Protocol;
 using RevitMCP.Shared.Session;
+using RevitMCP.Shared.Utils;
 
 namespace RevitMCP.Plugin.Ipc
 {
@@ -68,42 +70,108 @@ namespace RevitMCP.Plugin.Ipc
             var dispatcher = new JsonRpcDispatcher(context.SessionInfoProvider);
             var commandRegistry = PluginCommandRegistry.CreateDefault();
 
-            // Session
+            // Specialized handlers
             dispatcher.Register(new PingIpcHandler(context));
             dispatcher.Register(new GetSessionInfoIpcHandler(context));
-
-            // Scripting
             dispatcher.Register(new ScriptingIpcHandler(context, commandRegistry));
-
-            // API introspection
             dispatcher.Register(new RevitApiLookupIpcHandler(context));
-
-            // Modeling
-            dispatcher.Register(new CreateElementsIpcHandler(context));
-            dispatcher.Register(new TransformElementsIpcHandler(context));
-            dispatcher.Register(new VisualOverrideIpcHandler(context));
-            dispatcher.Register(new ManageParametersIpcHandler(context));
-            dispatcher.Register(new ManageDimensionsIpcHandler(context));
-
-            // Analysis & Query
-            dispatcher.Register(new InspectSchemaIpcHandler(context));
-            dispatcher.Register(new InspectFamilyIpcHandler(context));
-            dispatcher.Register(new FamilyParametersIpcHandler(context));
-            dispatcher.Register(new QueryElementsIpcHandler(context));
             dispatcher.Register(new SyncDbIpcHandler(context));
             dispatcher.Register(new ApplyChangesIpcHandler(context));
             dispatcher.Register(new LogActivityIpcHandler(context));
-            dispatcher.Register(new InspectElementGeometryIpcHandler(context));
-            dispatcher.Register(new CheckIntersectionsIpcHandler(context));
-            dispatcher.Register(new ManageSelectionIpcHandler(context));
 
-            // Document & View
-            dispatcher.Register(new ManageDocumentsIpcHandler(context));
-            dispatcher.Register(new ExportViewImageIpcHandler(context));
-            dispatcher.Register(new ExportViewDxfIpcHandler(context));
-            dispatcher.Register(new ExportScheduleIpcHandler(context));
+            // Standard command adapters backed by PluginCommandRegistry (single source of truth)
+            RegisterCommand(dispatcher, context, commandRegistry, "create_elements", reportActivity: true,
+                summaryFactory: r => { var req = (CreateElementsRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "create", 0); });
+            RegisterCommand(dispatcher, context, commandRegistry, "transform_elements", reportActivity: true,
+                summaryFactory: r => { var req = (TransformElementsRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "transform", req.ElementIds?.Count ?? 0); },
+                preCheck: (_, rpcReq, r) =>
+                {
+                    var req = (TransformElementsRequest)r;
+                    return (req.ElementIds == null || req.ElementIds.Count == 0)
+                        ? JsonRpcResponse.CreateError(rpcReq.Id, JsonRpcErrorCodes.InvalidParams, "Missing or empty elementIds for transform_elements.")
+                        : null;
+                });
+            RegisterCommand(dispatcher, context, commandRegistry, "visual_override", reportActivity: true,
+                summaryFactory: r => { var req = (VisualOverrideRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "visual_override", req.ElementIds?.Count ?? 0); });
+            RegisterCommand(dispatcher, context, commandRegistry, "manage_parameters", reportActivity: true,
+                summaryFactory: r => { var req = (ManageParametersRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "parameters", req.Parameters?.Count ?? 0); });
+            RegisterCommand(dispatcher, context, commandRegistry, "manage_project_parameters", reportActivity: true,
+                summaryFactory: r => { var req = (ManageProjectParametersRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "project_parameters", req.Items?.Count ?? 1); },
+                readOnlyOverride: r => { string a = (((ManageProjectParametersRequest)r).Action ?? "inspect_bindings").Trim().ToLowerInvariant(); return a == "inspect_bindings" || a == "inspect_shared_file"; });
+            RegisterCommand(dispatcher, context, commandRegistry, "manage_dimensions", reportActivity: true,
+                summaryFactory: r => { var req = (ManageDimensionsRequest)r; int n = req.Items?.Count ?? req.AdjustItems?.Count ?? req.Witnesses?.Count ?? req.Adjustments?.Count ?? 0; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "dimensions", n); });
+            RegisterCommand(dispatcher, context, commandRegistry, "manage_tags", reportActivity: true,
+                summaryFactory: r => { var req = (ManageTagsRequest)r; int n = req.ElementIds?.Count ?? req.TagIds?.Count ?? req.MultiReference?.ElementIds?.Count ?? 0; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "tags", n); });
+            RegisterCommand(dispatcher, context, commandRegistry, "manage_annotations", reportActivity: true,
+                summaryFactory: r => { var req = (ManageAnnotationsRequest)r; int n = req.ElementIds?.Count ?? req.OuterLoop?.Count ?? 1; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "annotations", n); });
+            RegisterCommand(dispatcher, context, commandRegistry, "manage_sheets", reportActivity: true,
+                summaryFactory: r => { var req = (ManageSheetsRequest)r; int n = req.ViewportIds?.Count ?? req.ElementIds?.Count ?? 1; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "sheets", n); });
+            RegisterCommand(dispatcher, context, commandRegistry, "family_parameters", reportActivity: true,
+                summaryFactory: r => { var req = (FamilyParametersRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "family parameters", req.Items?.Count ?? 0); });
+            RegisterCommand(dispatcher, context, commandRegistry, "manage_family_geometry", reportActivity: true,
+                summaryFactory: r => { var req = (ManageFamilyGeometryRequest)r; int n = req.Planes?.Count ?? req.Loops?.Count ?? req.Alignments?.Count ?? req.Associations?.Count ?? req.ElementIds?.Count ?? 1; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "family_geometry", n); });
+            RegisterCommand(dispatcher, context, commandRegistry, "manage_selection", reportActivity: false,
+                summaryFactory: r => { var req = (ManageSelectionRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "manage_selection", req.ElementIds?.Count ?? 0); });
+            RegisterCommand(dispatcher, context, commandRegistry, "manage_documents", reportActivity: false,
+                summaryFactory: r => { var req = (ManageDocumentsRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Action, "manage_documents"); });
+            RegisterCommand(dispatcher, context, commandRegistry, "export_model", reportActivity: true,
+                summaryFactory: r => { var req = (ExportModelRequest)r; string action = (req.Action ?? "export").Trim().ToLowerInvariant(); string target = string.IsNullOrWhiteSpace(req.Format) ? "model" : req.Format!.ToUpperInvariant(); int n = req.ViewIds?.Count ?? req.SheetNumbers?.Count ?? 1; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, $"{action}_{target}", "export", n); },
+                readOnlyOverride: r => string.Equals((((ExportModelRequest)r).Action ?? "export").Trim(), "list_setups", StringComparison.OrdinalIgnoreCase));
+
+            // Edit-mode read-only adapters
+            RegisterCommand(dispatcher, context, commandRegistry, "inspect_schema", editModeReadOnly: true,
+                summaryFactory: r => { var req = (InspectSchemaRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Category, "inspect_schema"); });
+            RegisterCommand(dispatcher, context, commandRegistry, "query_elements", editModeReadOnly: true,
+                summaryFactory: r => { var req = (QueryElementsRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.Category, "query_elements"); });
+            RegisterCommand(dispatcher, context, commandRegistry, "inspect_element_geometry", editModeReadOnly: true,
+                summaryFactory: r => { var req = (InspectElementGeometryRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, null, "inspect_element_geometry", req.ElementId); },
+                preCheck: (_, rpcReq, r) => ((InspectElementGeometryRequest)r).ElementId <= 0
+                    ? JsonRpcResponse.CreateError(rpcReq.Id, JsonRpcErrorCodes.InvalidParams, "elementId is required and must be greater than 0.")
+                    : null);
+            RegisterCommand(dispatcher, context, commandRegistry, "check_intersections", editModeReadOnly: true,
+                summaryFactory: r => { var req = (CheckIntersectionsRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, null, "check_intersections", req.TargetElementId ?? 0L); },
+                preCheck: (_, rpcReq, r) =>
+                {
+                    var req = (CheckIntersectionsRequest)r;
+                    bool isElementMode = string.IsNullOrEmpty(req.Mode) || string.Equals(req.Mode, "element", StringComparison.OrdinalIgnoreCase);
+                    return (isElementMode && !(req.TargetElementId > 0))
+                        ? JsonRpcResponse.CreateError(rpcReq.Id, JsonRpcErrorCodes.InvalidParams, "targetElementId is required and must be > 0 for mode 'element'.")
+                        : null;
+                });
+            RegisterCommand(dispatcher, context, commandRegistry, "inspect_family", editModeReadOnly: true,
+                summaryFactory: r => { var req = (InspectFamilyRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, null, "inspect_family"); });
+            RegisterCommand(dispatcher, context, commandRegistry, "export_schedule", editModeReadOnly: true,
+                summaryFactory: r => { var req = (ExportScheduleRequest)r; return HumanFriendlyNaming.ResolveActivitySummary(req.ActionSummary, req.ScheduleName, "export_schedule"); });
+            RegisterCommand(dispatcher, context, commandRegistry, "export_view_image", editModeReadOnly: true,
+                readOnlyOverride: r => { var req = (ExportViewImageRequest)r; return req.CropUvMm == null && (req.CropElementIds == null || req.CropElementIds.Count == 0); },
+                preCheck: (ctx, rpcReq, r) => { var req = (ExportViewImageRequest)r; return PluginCommandIpcAdapter.CheckCropExportUiState(ctx, rpcReq, req.CropUvMm != null || (req.CropElementIds != null && req.CropElementIds.Count > 0)); });
+            RegisterCommand(dispatcher, context, commandRegistry, "export_view_dxf", editModeReadOnly: true,
+                readOnlyOverride: r => { var req = (ExportViewDxfRequest)r; return req.CropUvMm == null && (req.CropElementIds == null || req.CropElementIds.Count == 0); },
+                preCheck: (ctx, rpcReq, r) => { var req = (ExportViewDxfRequest)r; return PluginCommandIpcAdapter.CheckCropExportUiState(ctx, rpcReq, req.CropUvMm != null || (req.CropElementIds != null && req.CropElementIds.Count > 0)); });
 
             return dispatcher;
+        }
+
+        private static void RegisterCommand(
+            JsonRpcDispatcher dispatcher,
+            IpcContext context,
+            PluginCommandRegistry commandRegistry,
+            string method,
+            bool reportActivity = false,
+            bool editModeReadOnly = false,
+            Func<object, string>? summaryFactory = null,
+            Func<object, bool>? readOnlyOverride = null,
+            Func<IpcContext, JsonRpcRequest, object, JsonRpcResponse?>? preCheck = null)
+        {
+            if (!commandRegistry.TryGetCommand(method, out IPluginCommand? command) || command == null)
+            {
+                throw new InvalidOperationException($"Command '{method}' is missing from PluginCommandRegistry.");
+            }
+
+            IIpcHandler handler = editModeReadOnly
+                ? new EditModeReadOnlyPluginCommandIpcAdapter(context, commandRegistry, command, reportActivity, summaryFactory, readOnlyOverride, preCheck)
+                : new PluginCommandIpcAdapter(context, commandRegistry, command, reportActivity, summaryFactory, readOnlyOverride, preCheck);
+            dispatcher.Register(handler);
         }
 
         public void Start()
@@ -126,7 +194,7 @@ namespace RevitMCP.Plugin.Ipc
             {
                 _listeningStream?.Dispose();
             }
-            catch { }
+            catch (ObjectDisposedException) { /* already disposed */ }
 
             try
             {
@@ -134,19 +202,20 @@ namespace RevitMCP.Plugin.Ipc
                 using var client = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut);
                 client.Connect(200);
             }
-            catch { }
+            catch (TimeoutException) { /* server loop already exited */ }
+            catch (System.IO.IOException) { /* pipe already closed */ }
 
             foreach (var session in _activeClients.Values.ToArray())
             {
-                try { session.Cts.Cancel(); } catch { }
-                try { session.Stream.Dispose(); } catch { }
+                try { session.Cts.Cancel(); } catch (ObjectDisposedException) { /* already completed */ }
+                try { session.Stream.Dispose(); } catch (ObjectDisposedException) { /* already disposed */ }
             }
 
             try
             {
                 _serverTask?.Wait(1000);
             }
-            catch { }
+            catch (AggregateException) { /* expected cancellation on shutdown */ }
 
             try
             {
@@ -160,7 +229,7 @@ namespace RevitMCP.Plugin.Ipc
                     Task.WhenAll(clientTasks).Wait(1000);
                 }
             }
-            catch { }
+            catch (AggregateException) { /* expected cancellation on shutdown */ }
 
             _activeClients.Clear();
             _rpcDispatcher.Dispose();
@@ -298,7 +367,7 @@ namespace RevitMCP.Plugin.Ipc
                                 targetCts.Cancel();
                                 canceled = true;
                             }
-                            catch { }
+                            catch (ObjectDisposedException) { /* request already finished */ }
                         }
 
                         if (request.Id != null)
@@ -339,7 +408,8 @@ namespace RevitMCP.Plugin.Ipc
                                         "Request was canceled.");
                                     await writer.WriteMessageAsync(cancelResp, cancellationToken).ConfigureAwait(false);
                                 }
-                                catch { }
+                                catch (System.IO.IOException) { /* client disconnected */ }
+                                catch (ObjectDisposedException) { /* pipe closed */ }
                             }
                         }
                         catch (Exception ex)
@@ -351,7 +421,8 @@ namespace RevitMCP.Plugin.Ipc
                                     var errResp = JsonRpcResponse.CreateError(request.Id, JsonRpcErrorCodes.InternalError, ex.Message);
                                     await writer.WriteMessageAsync(errResp, cancellationToken).ConfigureAwait(false);
                                 }
-                                catch { }
+                                catch (System.IO.IOException) { /* client disconnected */ }
+                                catch (ObjectDisposedException) { /* pipe closed */ }
                             }
                         }
                         finally
@@ -384,7 +455,7 @@ namespace RevitMCP.Plugin.Ipc
             {
                 foreach (var kvp in activeRequests)
                 {
-                    try { kvp.Value.Cancel(); } catch { }
+                    try { kvp.Value.Cancel(); } catch (ObjectDisposedException) { /* already completed */ }
                 }
 
                 Task[] remaining = inflightTasks.Values.ToArray();
@@ -392,9 +463,9 @@ namespace RevitMCP.Plugin.Ipc
                 {
                     try
                     {
-                        await Task.WhenAny(Task.WhenAll(remaining), Task.Delay(500)).ConfigureAwait(false);
+                        await Task.WhenAny(Task.WhenAll(remaining), Task.Delay(500, CancellationToken.None)).ConfigureAwait(false);
                     }
-                    catch { }
+                    catch (OperationCanceledException) { /* expected on shutdown */ }
                 }
             }
         }
@@ -431,18 +502,20 @@ namespace RevitMCP.Plugin.Ipc
                     stream.Disconnect();
                 }
             }
-            catch { }
+            catch (System.IO.IOException) { /* client already disconnected */ }
+            catch (ObjectDisposedException) { /* already disposed */ }
 
             try
             {
                 stream.Dispose();
             }
-            catch { }
+            catch (ObjectDisposedException) { /* already disposed */ }
         }
 
         public void Dispose()
         {
             Stop();
+            GC.SuppressFinalize(this);
         }
     }
 }

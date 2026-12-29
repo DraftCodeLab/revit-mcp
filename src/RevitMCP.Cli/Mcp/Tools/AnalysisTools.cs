@@ -138,7 +138,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ExportViewDxfTool : IMcpTool
     {
         public string Name => "export_view_dxf";
-        public string Description => "Export a Revit view (or sheet) to an ASCII DXF file in millimeters for lossless 2D analysis: every line, arc, text, dimension and hatch keeps exact coordinates and layers, so scripts (e.g. ezdxf) can detect annotation overlaps, measure distances or extract geometry without pixel-resolution limits. Returns the saved file path and size, NOT the file content — read the DXF yourself. COORDINATE FRAME: DXF X/Y are the project's world coordinates (mm, origin at the internal origin point) projected onto the view plane — NOT the view's local UV frame. The result reports dxfOriginUvMm; convert a DXF point to the view UV frame (manage_dimensions / cropUvMm) via U = X + dxfOriginUvMm.u, V = Y + dxfOriginUvMm.v. The frame is fixed and independent of the crop. Export the whole view once and filter entities by window locally instead of re-exporting. Optional crop window: cropUvMm (view UV mm — same frame as manage_dimensions ViewFrameInfo) or cropElementIds + cropMarginMm; crop only CULLS elements fully outside the window (intersecting geometry is exported untrimmed) and is not supported on sheets or perspective 3D views. The model is not modified (temporary view is rolled back). ELEMENT MAP: the result also reports elementMapPath — a sidecar JSON (<dxfName>.elements.json next to the DXF) mapping every DXF entity (by handle) to its Revit elementId, typeId and categoryId, plus entityCount/elementCount. Read it to correlate DXF geometry with Revit elements and pass elementId to other tools (query_elements, manage_parameters, inspect_element_geometry, ...); no raw-DXF XDATA parsing needed. The ids come from Revit's native XDATA (app id 'REVIT') already embedded in the .dxf.";
+        public string Description => "2D analysis snapshot of a single Revit view (or sheet) as an ASCII DXF file in millimeters (with optional crop, UV origin mapping, and Revit element-ID sidecar). For deliverable or batch DXF file export, use export_model(format='dxf') instead. Every line, arc, text, dimension and hatch keeps exact coordinates and layers, so scripts (e.g. ezdxf) can detect annotation overlaps, measure distances or extract geometry without pixel-resolution limits. Returns the saved file path and size, NOT the file content — read the DXF yourself. COORDINATE FRAME: DXF X/Y are the project's world coordinates (mm, origin at the internal origin point) projected onto the view plane — NOT the view's local UV frame. The result reports dxfOriginUvMm; convert a DXF point to the view UV frame (manage_dimensions / cropUvMm) via U = X + dxfOriginUvMm.u, V = Y + dxfOriginUvMm.v. The frame is fixed and independent of the crop. Export the whole view once and filter entities by window locally instead of re-exporting. Optional crop window: cropUvMm (view UV mm — same frame as manage_dimensions ViewFrameInfo) or cropElementIds + cropMarginMm; crop only CULLS elements fully outside the window (intersecting geometry is exported untrimmed) and is not supported on sheets or perspective 3D views. The model is not modified (temporary view is rolled back). ELEMENT MAP: the result also reports elementMapPath — a sidecar JSON (<dxfName>.elements.json next to the DXF) mapping every DXF entity (by handle) to its Revit elementId, typeId and categoryId, plus entityCount/elementCount. Read it to correlate DXF geometry with Revit elements and pass elementId to other tools (query_elements, manage_parameters, inspect_element_geometry, ...); no raw-DXF XDATA parsing needed. The ids come from Revit's native XDATA (app id 'REVIT') already embedded in the .dxf.";
         public object InputSchema => new
         {
             type = "object",
@@ -208,11 +208,11 @@ namespace RevitMCP.Cli.Mcp.Tools
         }
     }
 
-    public class CheckIntersectionsTool : IMcpTool
+    public class CheckIntersectionsTool : RevitProxyToolBase<CheckIntersectionsRequest, CheckIntersectionsResult>
     {
-        public string Name => "check_intersections";
-        public string Description => "Check 3D geometric solid intersections and clashes between elements in Revit using native geometric engine (ElementIntersectsElementFilter, ElementIntersectsSolidFilter, BooleanOperationsUtils).";
-        public object InputSchema => new
+        public override string Name => "check_intersections";
+        public override string Description => "Check 3D geometric solid intersections and clashes between elements in Revit using native geometric engine (ElementIntersectsElementFilter, ElementIntersectsSolidFilter, BooleanOperationsUtils).";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -301,22 +301,13 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<CheckIntersectionsRequest>(json, context.JsonOptions) ?? new CheckIntersectionsRequest();
-            var result = await client.CheckIntersectionsAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 
-    public class ManageSelectionTool : IMcpTool
+    public class ManageSelectionTool : RevitProxyToolBase<ManageSelectionRequest, ManageSelectionResult>
     {
-        public string Name => "manage_selection";
-        public string Description => "Get or set the element selection in the Revit UI of the ACTIVE view/document (Revit selection is view-specific; there is no viewId parameter). 'get' reads what the user currently has selected; 'set' highlights a list of element IDs for the user. To target a different view, activate it first via manage_documents.";
-        public object InputSchema => new
+        public override string Name => "manage_selection";
+        public override string Description => "Get or set the element selection in the Revit UI of the ACTIVE view/document (Revit selection is view-specific; there is no viewId parameter). 'get' reads what the user currently has selected; 'set' highlights a list of element IDs for the user. To target a different view, activate it first via manage_documents.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -341,22 +332,13 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ManageSelectionRequest>(json, context.JsonOptions) ?? new ManageSelectionRequest();
-            var result = await client.ManageSelectionAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 
-    public class InspectElementGeometryTool : IMcpTool
+    public class InspectElementGeometryTool : RevitProxyToolBase<InspectElementGeometryRequest, InspectElementGeometryResult>
     {
-        public string Name => "inspect_element_geometry";
-        public string Description => "Extract precise analytical geometry of an element in millimeters (mm), in PROJECT (world) coordinates (same frame as query_elements boundingBox and create_elements/transform_elements). Always returns the element bounding box; for slabs/floors: boundary polygon points, internal holes, thickness, Z elevations; for walls/beams: location curve start/end, length, orientation; for columns (point-based family instances): insertion point; for solids: volume m3, centroid, and (with includeFaces) planar face loops. Element types without analytical curves (e.g. annotations, generic models without solids) return only the bounding box and any solid geometry.";
-        public object InputSchema => new
+        public override string Name => "inspect_element_geometry";
+        public override string Description => "Extract precise analytical geometry of an element in millimeters (mm), in PROJECT (world) coordinates (same frame as query_elements boundingBox and create_elements/transform_elements). Always returns the element bounding box; for slabs/floors: boundary polygon points, internal holes, thickness, Z elevations; for walls/beams: location curve start/end, length, orientation; for columns (point-based family instances): insertion point; for solids: volume m3, centroid, and (with includeFaces) planar face loops. Element types without analytical curves (e.g. annotations, generic models without solids) return only the bounding box and any solid geometry.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -379,22 +361,17 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary", "elementId" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<InspectElementGeometryRequest>(json, context.JsonOptions) ?? new InspectElementGeometryRequest();
-            var result = await client.InspectElementGeometryAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 
-    public class VisualOverrideTool : IMcpTool
+    public class VisualOverrideTool : RevitProxyToolBase<VisualOverrideRequest, VisualOverrideResult>
     {
-        public string Name => "visual_override";
-        public string Description => "Control view graphics, element visibility, colors, transparency, and rebar 3D solid mode. Defaults to the active view (pass viewId to target another). Actions: 'override_graphics' (color, transparency 0..100, halftone), 'reset_graphics', 'isolate' (temporary isolate), 'hide', 'unhide', 'reset_isolate' (alias 'reset_temporary_isolate' — clears the whole view's temporary hide/isolate mode, ignores elementIds), 'set_rebar_presentation' (solidIn3D, unobscuredInView). elementIds is required for every action except reset_isolate/reset_temporary_isolate.";
-        public object InputSchema => new
+        public override string Name => "visual_override";
+        public override string Description =>
+            "Control view visibility/graphics (VV), view properties, and element overrides. Defaults to the active view (pass viewId to target another). " +
+            "View-level actions: 'inspect_view' (read scale, displayStyle, detailLevel, discipline, viewTemplate, hidden categories, RevitLinkType visibility), " +
+            "'configure_view' (set scale, displayStyle, detailLevel, discipline, viewTemplate/detachViewTemplate, hideCategories/showCategories for model/annotation/import categories, categoryOverrides, hideLinkTypes/showLinkTypes for VV Revit Links TYPE visibility, worksetVisibility, and viewParameters in 1 transaction). " +
+            "Element-level actions: 'override_graphics', 'reset_graphics', 'isolate', 'hide', 'unhide', 'reset_isolate', 'set_rebar_presentation'.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -412,8 +389,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                 action = new
                 {
                     type = "string",
-                    description = "Graphic action to execute.",
-                    @enum = new[] { "override_graphics", "reset_graphics", "isolate", "hide", "unhide", "reset_isolate", "reset_temporary_isolate", "set_rebar_presentation" }
+                    description = "Graphic/visibility action to execute.",
+                    @enum = new[] { "override_graphics", "reset_graphics", "isolate", "hide", "unhide", "reset_isolate", "reset_temporary_isolate", "set_rebar_presentation", "inspect_view", "configure_view" }
                 },
                 elementIds = new
                 {
@@ -457,18 +434,77 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "boolean",
                     description = "For Rebar: display unobscured (visible through host concrete)."
+                },
+                scale = new
+                {
+                    type = "integer",
+                    description = "For 'configure_view': view scale denominator (e.g. 50 for 1:50, 100 for 1:100)."
+                },
+                displayStyle = new
+                {
+                    type = "string",
+                    description = "For 'configure_view': 'Wireframe', 'HiddenLine' (or 'HLR'), 'Shading', 'ShadingWithEdges', 'ConsistentColors' (or 'FlatColors'), or 'Realistic'.",
+                    @enum = new[] { "Wireframe", "HiddenLine", "HLR", "Shading", "ShadingWithEdges", "ConsistentColors", "FlatColors", "Realistic" }
+                },
+                detailLevel = new
+                {
+                    type = "string",
+                    description = "For 'configure_view': 'Coarse', 'Medium', or 'Fine'.",
+                    @enum = new[] { "Coarse", "Medium", "Fine" }
+                },
+                discipline = new
+                {
+                    type = "string",
+                    description = "For 'configure_view': 'Architectural', 'Structural', 'Mechanical', 'Electrical', 'Plumbing', or 'Coordination'.",
+                    @enum = new[] { "Architectural", "Structural", "Mechanical", "Electrical", "Plumbing", "Coordination" }
+                },
+                viewTemplateId = new { type = "integer", description = "For 'configure_view': ViewTemplate ID to apply." },
+                viewTemplateName = new { type = "string", description = "For 'configure_view': ViewTemplate name to apply (fuzzy match)." },
+                detachViewTemplate = new { type = "boolean", description = "For 'configure_view': detach current ViewTemplate (set to None) before applying overrides." },
+                hideCategories = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "For 'configure_view': categories to hide in VV (model, annotation, analytical, or import — localized name, English name, or OST_* e.g. ['Levels', 'Grids', 'OST_SectionBox'])."
+                },
+                showCategories = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "For 'configure_view': categories to show in VV."
+                },
+                categoryOverrides = new
+                {
+                    type = "array",
+                    items = new { type = "object" },
+                    description = "For 'configure_view': per-category VV overrides [{ category, visible?, color?, lineColor?, lineWeight?, transparency?, halftone?, reset? }]."
+                },
+                hideLinkTypes = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "For 'configure_view': RevitLinkType names or IDs to hide in VV -> Revit Links (hides the link TYPE on this view)."
+                },
+                showLinkTypes = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "For 'configure_view': RevitLinkType names or IDs to show in VV -> Revit Links."
+                },
+                worksetVisibility = new
+                {
+                    type = "array",
+                    items = new { type = "object" },
+                    description = "For 'configure_view': workset visibility overrides [{ worksetName, visibility: 'Show'|'Hide'|'UseGlobalSetting' }]."
+                },
+                viewParameters = new
+                {
+                    type = "array",
+                    items = new { type = "object" },
+                    description = "For 'configure_view': view parameters to set [{ name, value }] (e.g. Title on Sheet, custom browser grouping parameters)."
                 }
             },
             required = new[] { "actionSummary", "action" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<VisualOverrideRequest>(json, context.JsonOptions) ?? new VisualOverrideRequest();
-            var result = await client.VisualOverrideAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 }

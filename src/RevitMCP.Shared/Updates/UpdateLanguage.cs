@@ -62,8 +62,9 @@ namespace RevitMCP.Shared.Updates
                 {
                     region = RegionInfo.CurrentRegion?.TwoLetterISORegionName;
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateLanguage", caughtEx);
                     region = null;
                 }
             }

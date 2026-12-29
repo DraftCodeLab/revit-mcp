@@ -44,12 +44,12 @@ namespace RevitMCP.Tests.Updates
         [Fact]
         public void Compare_FollowsSemVerPrecedence()
         {
-            SemVersion.TryParse("1.0.0", out var v100);
-            SemVersion.TryParse("1.1.0-alpha.1", out var v110Alpha1);
-            SemVersion.TryParse("1.1.0-alpha.2", out var v110Alpha2);
-            SemVersion.TryParse("1.1.0-beta", out var v110Beta);
-            SemVersion.TryParse("1.1.0", out var v110);
-            SemVersion.TryParse("1.2.0", out var v120);
+            Assert.True(SemVersion.TryParse("1.0.0", out var v100));
+            Assert.True(SemVersion.TryParse("1.1.0-alpha.1", out var v110Alpha1));
+            Assert.True(SemVersion.TryParse("1.1.0-alpha.2", out var v110Alpha2));
+            Assert.True(SemVersion.TryParse("1.1.0-beta", out var v110Beta));
+            Assert.True(SemVersion.TryParse("1.1.0", out var v110));
+            Assert.True(SemVersion.TryParse("1.2.0", out var v120));
 
             Assert.True(v100! < v110Alpha1!);
             Assert.True(v110Alpha1! < v110Alpha2!);

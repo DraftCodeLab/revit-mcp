@@ -61,6 +61,7 @@ SQLite — это **не 3D-движок и не полное зеркало Rev
   * `includeViews`: `views`, `sheets`, `viewports`, `schedule_instances`, `v_sheet_views`.
   * `includeGeometry`: `geometry` (координаты и `BoundingBox` в мм, Internal Origin), `spatial_elements` (`Room`/`Space`/`Area`).
   * `includeRelations`: `element_relations` (хост, вложенное семейство, группа, сборка, `Room`/`FromRoom`/`ToRoom` по стадии создания).
+  * `includeWarnings`: `warnings`, `warning_elements`, `v_warnings` (предупреждения модели из `Document.GetWarnings()`, с привязкой к `elements` и полной перезаписью при дельта-синке).
 * **Проверка актуальности и ленивый дельта-синк (Этап 4):**
   * **Уровень 1 (`syncMode: "up_to_date"`, < 50 мс):** метаданные `doc_version_guid`, `doc_number_of_saves` (`Document.GetDocumentVersion(doc)`, Revit 2019–2027), `doc_is_modified`, `plugin_session_id`, `plugin_change_seq`, `scope_hash`, `units_hash` в `meta`; при совпадении экспорт не запускается (переживает даже перезапуск CLI и переоткрытие неизменённого файла).
   * **Уровень 2 (`syncMode: "delta"`):** легковесный `DocumentChangeTracker` на `DocumentChanged` / `DocumentSynchronizedWithCentral` (< 1 мс в памяти, порог сброса на `full` > 10 000 элементов). При дельта-синке удалённые `element_id` удаляются каскадом, а изменённые/новые элементы обновляются через `UPSERT` по `(link_row_id, unique_id)` с сохранением `row_id` и разрешением FK на неизменённые строки `model.db`.
@@ -231,6 +232,9 @@ WHERE e.is_type = 0 AND e.type_row_id IS NOT NULL;
 -- geometry(element_row_id, loc_kind, loc_x_mm, loc_y_mm, loc_z_mm, end_x_mm, end_y_mm, end_z_mm, rotation_deg, min_x_mm, min_y_mm, min_z_mm, max_x_mm, max_y_mm, max_z_mm)
 -- spatial_elements(element_row_id, kind, number, name, area_m2, volume_m3, is_placed, is_enclosed)
 -- element_relations(element_row_id, host_row_id, super_component_row_id, group_row_id, assembly_row_id, room_row_id, from_room_row_id, to_room_row_id)
+-- warnings(warning_id, definition_id, severity, description, element_count)
+-- warning_elements(warning_id, element_id, element_row_id, role)
+-- v_warnings(warning_id, definition_id, severity, description, element_count, role, element_id, element_row_id, unique_id, category, family_name, type_name, level_name)
 ```
 
 ### 4.2. Буферная база изменений (`staging.db`, Этап 3)
@@ -304,9 +308,11 @@ CREATE UNIQUE INDEX ux_staged_deletes_pending
   * `param_names` (string[], optional) — ограничить выгрузку конкретными именами или префиксами (например, `["ADSK_*", "Марка"]`).
   * `include_links` (bool, default: `false`, Этап 2Б) — выгружать ли элементы загруженных связанных RVT-файлов (`RevitLinkInstance`).
   * `link_names` (string[], optional, Этап 2Б) — ограничить выгрузку связей конкретными именами файлов/экземпляров.
-  * `include_views` (bool, default: `false`, Этап 5А) — выгружать ли таблицы оформления (`views`, `sheets`, `viewports`, `schedule_instances`).
+  * `include_views` (bool, default: `false`, Этап 5А) — выгружать ли таблицы оформления (`views`, `sheets` с `title_block_type_id`/`width_mm`/`height_mm`, `viewports`, `schedule_instances`).
   * `include_geometry` (bool, default: `false`, Этап 5Б) — выгружать ли пространственные метаданные (`geometry` и `spatial_elements`).
   * `include_relations` (bool, default: `false`, Этап 5В) — выгружать ли реляционные связи (`element_relations`).
+  * `include_warnings` (bool, default: `false`) — выгружать ли предупреждения модели (`warnings`, `warning_elements`, `v_warnings`).
+  * **Справочники оформления (схема v5, выгружаются всегда):** `tag_types`, `dimension_types`, `text_note_types`, `filled_region_types`, `annotation_symbol_types`, `title_block_types`, `revisions`, `view_family_types`.
   * `force_full` (bool, default: `false`) — принудительная полная пересборка БД.
 * **Выход:** `db_revision`, `doc_key`, `db_path`, `active_view_id`, `active_view_name`, количество выгруженных `elements` / `types` / `parameters`, время выгрузки/импорта в мс, применённый скоуп.
 * **Примечание по прямому чтению `db_path`:** в описании инструмента явно указывать, что при прямом подключении к `db_path` из внешних скриптов (Python `sqlite3` для генерации Excel-отчётов и т. п.) файл следует открывать в режиме только чтения (`file:<dbPath>?mode=ro`), чтобы не блокировать последующий `sync_db`.

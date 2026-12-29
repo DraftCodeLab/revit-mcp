@@ -527,7 +527,7 @@ namespace RevitMCP.Tests
                 .Select(s => JsonNode.Parse(JsonSerializer.Serialize(s))!)
                 .ToArray();
 
-            Assert.Equal(35, schemas.Length);
+            Assert.Equal(registry.GetAllTools().Count, schemas.Length);
 
             JsonNode querySchema = schemas.First(s => s["name"]!.GetValue<string>() == "query_elements");
             Assert.Contains("Tools.QueryElements", querySchema["description"]!.GetValue<string>());
@@ -663,7 +663,18 @@ namespace RevitMCP.Tests
                 var registry = McpToolRegistry.CreateDefault();
                 var describe = new DescribeToolTool(registry);
 
-                JsonNode args = JsonNode.Parse(@"{""names"": [""visual_override"", ""manage_parameters""]}")!;
+                // Default mode omits requestShape (fields are already in inputSchema) and keeps resultShape
+                JsonNode defaultArgs = JsonNode.Parse(@"{""names"": [""visual_override"", ""manage_parameters""]}")!;
+                JsonRpcResponse defaultResp = await describe.ExecuteAsync(cliContext, 98, defaultArgs, CancellationToken.None);
+                JsonNode defaultWrapper = JsonNode.Parse(JsonSerializer.Serialize(defaultResp.Result))!;
+                JsonArray defaultTools = JsonNode.Parse(defaultWrapper["content"]![0]!["text"]!.GetValue<string>())!["tools"]!.AsArray();
+                JsonObject defaultVoFacade = defaultTools[0]!["csharpFacade"]!.AsObject();
+                Assert.Null(defaultVoFacade["requestShape"]);
+                Assert.Null(defaultVoFacade["example"]);
+                Assert.Contains("ErrorMessage", defaultVoFacade["resultShape"]!["VisualOverrideResult"]!.GetValue<string>());
+
+                // Explicit includeRequestShape=true returns requestShape
+                JsonNode args = JsonNode.Parse(@"{""names"": [""visual_override"", ""manage_parameters""], ""includeRequestShape"": true}")!;
                 JsonRpcResponse response = await describe.ExecuteAsync(cliContext, 99, args, CancellationToken.None);
 
                 JsonNode wrapper = JsonNode.Parse(JsonSerializer.Serialize(response.Result))!;
@@ -680,6 +691,29 @@ namespace RevitMCP.Tests
                 JsonObject mpFacade = tools[1]!["csharpFacade"]!.AsObject();
                 Assert.Contains("ErrorMessage", mpFacade["resultShape"]!["ManageParametersResult"]!.GetValue<string>());
                 Assert.NotNull(mpFacade["requestShape"]!["ParameterSpec"]);
+
+                // More than 5 tools per call is rejected
+                JsonNode tooMany = JsonNode.Parse(@"{""names"": [""create_elements"", ""manage_tags"", ""manage_annotations"", ""manage_sheets"", ""manage_dimensions"", ""visual_override""]}")!;
+                JsonRpcResponse tooManyResp = await describe.ExecuteAsync(cliContext, 100, tooMany, CancellationToken.None);
+                JsonNode tooManyWrapper = JsonNode.Parse(JsonSerializer.Serialize(tooManyResp.Result))!;
+                Assert.True(tooManyWrapper["isError"]!.GetValue<bool>());
+                Assert.Contains("at most 5", tooManyWrapper["content"]![0]!["text"]!.GetValue<string>());
+
+                // Raw-API discovery gate triggers once before describe_tool(group: 'family'), then clears after
+                string? gateHit = ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var fm = context.Doc.FamilyManager;", allowRawApi: false);
+                Assert.NotNull(gateHit);
+                Assert.Contains("TOOL_DISCOVERY_REQUIRED", gateHit);
+                Assert.Null(ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var fm = context.Doc.FamilyManager;", allowRawApi: true));
+                Assert.Null(ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var r = Tools.FamilyParameters(); var fm = context.Doc.FamilyManager;", allowRawApi: false));
+
+                JsonNode famGroup = JsonNode.Parse(@"{""group"": ""family""}")!;
+                JsonRpcResponse famResp = await describe.ExecuteAsync(cliContext, 101, famGroup, CancellationToken.None);
+                JsonNode famWrapper = JsonNode.Parse(JsonSerializer.Serialize(famResp.Result))!;
+                JsonArray famTools = JsonNode.Parse(famWrapper["content"]![0]!["text"]!.GetValue<string>())!["tools"]!.AsArray();
+                Assert.Equal(3, famTools.Count);
+
+                // Gate is now cleared for 'family' group
+                Assert.Null(ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var fm = context.Doc.FamilyManager;", allowRawApi: false));
             }
             finally
             {
@@ -1015,6 +1049,156 @@ namespace RevitMCP.Tests
             Assert.Equal("Single Window", captured.FamilyName);
             Assert.Equal(800493L, captured.FamilyId);
             Assert.True(captured.Activate);
+        }
+
+        [Fact]
+        public void ExecuteCSharp_CheckTransactionNameConflict_BlocksNestedTransactionsAndAllowsPlainCode()
+        {
+            // No transactionName -> always allowed
+            Assert.Null(ExecuteCSharpTool.CheckTransactionNameConflict(null, "Tools.Call<object>(\"manage_sheets\", new { });"));
+            Assert.Null(ExecuteCSharpTool.CheckTransactionNameConflict("   ", "using (var t = new Transaction(Doc, \"x\")) { }"));
+
+            // Plain API code without nested transactions -> allowed
+            Assert.Null(ExecuteCSharpTool.CheckTransactionNameConflict("Set mark", "var p = el.LookupParameter(\"Mark\"); p.Set(\"C1\");"));
+
+            // Mentions only in comments -> allowed
+            Assert.Null(ExecuteCSharpTool.CheckTransactionNameConflict(
+                "Set mark",
+                "// Do not use Tools.Call or new Transaction(Doc, \"x\") here\n/* WithTransaction(\"y\", () => {}) */\nreturn Doc.Title;"));
+
+            // Conflicts with Tools.*, manual Transaction, TransactionGroup, WithTransaction, WithTransactionGroup
+            string? toolsErr = ExecuteCSharpTool.CheckTransactionNameConflict("Create 3D", "var r = Tools.Call<ManageSheetsResult>(\"manage_sheets\", new { });");
+            Assert.NotNull(toolsErr);
+            Assert.Contains("TRANSACTION_CONFLICT", toolsErr);
+
+            string? manualTxErr = ExecuteCSharpTool.CheckTransactionNameConflict("Create type", "using (var t = new Transaction(Doc, \"inner\")) { t.Start(); t.Commit(); }");
+            Assert.NotNull(manualTxErr);
+            Assert.Contains("TRANSACTION_CONFLICT", manualTxErr);
+
+            string? manualTgErr = ExecuteCSharpTool.CheckTransactionNameConflict("Outer", "using (var tg = new Autodesk.Revit.DB.TransactionGroup(Doc, \"g\")) { }");
+            Assert.NotNull(manualTgErr);
+            Assert.Contains("TRANSACTION_CONFLICT", manualTgErr);
+
+            string? withTxErr = ExecuteCSharpTool.CheckTransactionNameConflict("Outer", "context.WithTransaction(\"inner\", () => { });");
+            Assert.NotNull(withTxErr);
+            Assert.Contains("TRANSACTION_CONFLICT", withTxErr);
+
+            string? withTgErr = ExecuteCSharpTool.CheckTransactionNameConflict("Outer", "context.WithTransactionGroup<int>(\"inner\", () => 1);");
+            Assert.NotNull(withTgErr);
+            Assert.Contains("TRANSACTION_CONFLICT", withTgErr);
+        }
+
+        [Fact]
+        public void ManageProjectParameters_SchemaFacadeGroupAndDiscoveryGate_WorkEndToEnd()
+        {
+            var registry = McpToolRegistry.CreateDefault();
+            JsonObject? schema = registry.GetToolSchema("manage_project_parameters");
+            Assert.NotNull(schema);
+
+            JsonObject props = schema!["inputSchema"]!["properties"]!.AsObject();
+            string[] actions = props["action"]!["enum"]!.AsArray()
+                .Select(n => n!.GetValue<string>())
+                .ToArray();
+            Assert.Contains("inspect_bindings", actions);
+            Assert.Contains("inspect_shared_file", actions);
+            Assert.Contains("bind", actions);
+            Assert.Contains("update_binding", actions);
+            Assert.Contains("remove_binding", actions);
+            Assert.NotNull(props["sharedParametersFile"]);
+            Assert.NotNull(props["confirmDelete"]);
+            Assert.NotNull(props["items"]);
+
+            Assert.Contains("manage_project_parameters", DescribeToolTool.ToolGroups["schema"]);
+            Assert.True(DescribeToolTool.ToolGroups["schema"].Length <= DescribeToolTool.MaxToolsPerCall);
+
+            ManageProjectParametersRequest? captured = null;
+            var context = new ToolAwareMockScriptContext((toolName, request) =>
+            {
+                Assert.Equal("manage_project_parameters", toolName);
+                captured = Assert.IsType<ManageProjectParametersRequest>(request);
+                return new ManageProjectParametersResult { Success = true, Action = captured.Action };
+            });
+
+            ManageProjectParametersResult res = context.Tools.Call<ManageProjectParametersResult>("manage_project_parameters", new
+            {
+                action = "bind",
+                name = "ADSK_Позиция",
+                bindingKind = "instance",
+                categories = new[] { "OST_Walls", "OST_Floors" },
+                parameterGroup = "Data",
+                variesAcrossGroups = true
+            });
+
+            Assert.True(res.Success);
+            Assert.NotNull(captured);
+            Assert.Equal("bind", captured!.Action);
+            Assert.Equal("ADSK_Позиция", captured.Name);
+            Assert.Equal("instance", captured.BindingKind);
+            Assert.Equal(2, captured.Categories!.Count);
+            Assert.True(captured.VariesAcrossGroups);
+
+            // Discovery gate blocks raw ParameterBindings before describe_tool(group: "schema")
+            string tempDir = Path.Combine(Path.GetTempPath(), "revitmcp-tests-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var cliContext = CreateCliContext(tempDir);
+                string? gate = ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var map = Doc.ParameterBindings;", allowRawApi: false);
+                Assert.NotNull(gate);
+                Assert.Contains("TOOL_DISCOVERY_REQUIRED", gate);
+                Assert.Contains("schema", gate);
+
+                cliContext.MarkGroupDescribed("schema");
+                Assert.Null(ExecuteCSharpTool.CheckRawApiDiscoveryGate(cliContext, "var map = Doc.ParameterBindings;", allowRawApi: false));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+            }
+        }
+
+        [Fact]
+        public void ExportModel_SchemaFacadeAndExportGroup_WorkEndToEnd()
+        {
+            var registry = McpToolRegistry.CreateDefault();
+            JsonObject? schema = registry.GetToolSchema("export_model");
+            Assert.NotNull(schema);
+
+            JsonObject props = schema!["inputSchema"]!["properties"]!.AsObject();
+            string[] formats = props["format"]!["enum"]!.AsArray()
+                .Select(n => n!.GetValue<string>())
+                .ToArray();
+            Assert.Contains("pdf", formats);
+            Assert.Contains("dwg", formats);
+            Assert.Contains("dxf", formats);
+            Assert.Contains("ifc", formats);
+            Assert.Contains("nwc", formats);
+
+            Assert.Contains("export_model", DescribeToolTool.ToolGroups["export"]);
+            Assert.Contains("export_schedule", DescribeToolTool.ToolGroups["export"]);
+            Assert.Contains("export_view_dxf", DescribeToolTool.ToolGroups["export"]);
+
+            ExportModelRequest? captured = null;
+            var context = new ToolAwareMockScriptContext((toolName, request) =>
+            {
+                Assert.Equal("export_model", toolName);
+                captured = Assert.IsType<ExportModelRequest>(request);
+                return new ExportModelResult { Success = true, Action = captured.Action, Format = captured.Format };
+            });
+
+            ExportModelResult res = context.Tools.Call<ExportModelResult>("export_model", new
+            {
+                action = "export",
+                format = "pdf",
+                sheetNumbers = new[] { "3Д-01" },
+                outputDirectory = "C:\\Exports",
+                combine = true
+            });
+
+            Assert.True(res.Success);
+            Assert.NotNull(captured);
+            Assert.Equal("pdf", captured!.Format);
+            Assert.Single(captured.SheetNumbers!);
+            Assert.True(captured.Combine);
         }
     }
 }

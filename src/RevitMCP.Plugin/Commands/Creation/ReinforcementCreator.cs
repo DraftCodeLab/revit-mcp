@@ -214,7 +214,7 @@ namespace RevitMCP.Plugin.Commands.Creation
             }
             normal = normal.Normalize();
 
-#if REVIT_2026 || REVIT_2027
+#if REVIT_2026_OR_GREATER
             var terminations = new BarTerminationsData(doc)
             {
                 TerminationOrientationAtStart = RebarTerminationOrientation.Right,

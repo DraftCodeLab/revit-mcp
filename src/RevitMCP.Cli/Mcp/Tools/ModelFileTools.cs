@@ -22,6 +22,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class InspectModelFileTool : IMcpTool
     {
         public string Name => "inspect_model_file";
+        public bool RequiresRevitInstance => false;
 
         public string Description =>
             "Read the Revit release and worksharing metadata a .rvt/.rfa/.rte/.rft file was last saved with, without opening it, " +
@@ -147,8 +148,7 @@ namespace RevitMCP.Cli.Mcp.Tools
             {
                 if (string.Equals(info.WorksharingRole, "central", StringComparison.OrdinalIgnoreCase))
                 {
-                    message += " Worksharing: this file is a CENTRAL model. Open it with createLocal=true (to work in a local copy " +
-                               "that supports both local 'save' and 'sync_with_central') or detachMode='preserve_worksets'/'discard_worksets' " +
+                    message += " Worksharing: this file is a CENTRAL model. Open it with createLocal=true (creates a local copy in Revit's configured local files folder, or activates an already-open local copy) or detachMode='preserve_worksets'/'discard_worksets' " +
                                "(for isolated work); avoid opening the central file directly.";
                 }
                 else if (string.Equals(info.WorksharingRole, "local", StringComparison.OrdinalIgnoreCase))
@@ -203,6 +203,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class LaunchRevitTool : IMcpTool
     {
         public string Name => "launch_revit";
+        public bool RequiresRevitInstance => false;
 
         public string Description =>
             "Start an installed Revit release (for example '2023') and wait for its Revit MCP session, then use the returned " +
@@ -330,8 +331,9 @@ namespace RevitMCP.Cli.Mcp.Tools
                                 $"Revit {version} exited during startup (exit code {process.ExitCode}). Check the Revit window for a sign-in or licence dialog.");
                         }
                     }
-                    catch
+                    catch (Exception caughtEx)
                     {
+                        RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ModelFileTools", caughtEx);
                         // HasExited can throw for a process that is still initializing.
                     }
 
@@ -465,8 +467,9 @@ namespace RevitMCP.Cli.Mcp.Tools
             {
                 return process.Id;
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ModelFileTools", caughtEx);
                 return null;
             }
         }

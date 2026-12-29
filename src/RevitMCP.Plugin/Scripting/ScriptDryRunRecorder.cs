@@ -271,23 +271,23 @@ namespace RevitMCP.Plugin.Scripting
 
         private static bool IsFamilyDocument(Document doc)
         {
-            try { return doc.IsFamilyDocument; } catch { return false; }
+            try { return doc.IsFamilyDocument; } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx); return false; }
         }
 
         private static ElementBrief Describe(Element element)
         {
             var brief = new ElementBrief();
 
-            try { brief.ElementClass = element.GetType().Name; } catch { }
+            try { brief.ElementClass = element.GetType().Name; } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx); }
 
             try
             {
                 string? name = element.Name;
                 brief.Name = string.IsNullOrWhiteSpace(name) ? null : name;
             }
-            catch { }
+            catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx); }
 
-            try { brief.Category = element.Category?.Name; } catch { }
+            try { brief.Category = element.Category?.Name; } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx); }
 
             return brief;
         }
@@ -323,7 +323,7 @@ namespace RevitMCP.Plugin.Scripting
                 foreach (Element form in forms.Values)
                 {
                     GeometryElement? geometry;
-                    try { geometry = form.get_Geometry(options); } catch { continue; }
+                    try { geometry = form.get_Geometry(options); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx); continue; }
                     if (geometry == null) continue;
 
                     foreach (GeometryObject geometryObject in geometry)
@@ -336,8 +336,9 @@ namespace RevitMCP.Plugin.Scripting
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx);
                 return null;
             }
 
@@ -363,14 +364,16 @@ namespace RevitMCP.Plugin.Scripting
                         total += curve.Length;
                         any = true;
                     }
-                    catch
+                    catch (Exception caughtEx)
                     {
+                        RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx);
                         // Some curve elements do not expose geometry; skip them.
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx);
                 return null;
             }
 
@@ -385,24 +388,25 @@ namespace RevitMCP.Plugin.Scripting
                 if (familyManager == null) return;
 
                 FamilyType? currentType = null;
-                try { currentType = familyManager.CurrentType; } catch { }
+                try { currentType = familyManager.CurrentType; } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx); }
                 if (currentType == null) return;
 
                 foreach (FamilyParameter parameter in familyManager.Parameters)
                 {
                     string? name = null;
-                    try { name = parameter.Definition?.Name; } catch { }
+                    try { name = parameter.Definition?.Name; } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx); }
                     if (string.IsNullOrWhiteSpace(name)) continue;
 
                     snapshot.ParameterValues[name!] = InspectFamilyHandler.ReadParameterValue(currentType, parameter);
 
                     string? formula = null;
-                    try { formula = parameter.Formula; } catch { }
+                    try { formula = parameter.Formula; } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx); }
                     snapshot.ParameterFormulas[name!] = string.IsNullOrEmpty(formula) ? null : formula;
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptDryRunRecorder", caughtEx);
                 // Parameter snapshots are optional; geometry measurements still work without them.
             }
         }

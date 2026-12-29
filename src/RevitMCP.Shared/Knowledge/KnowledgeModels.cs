@@ -321,6 +321,10 @@ namespace RevitMCP.Shared.Knowledge
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<string>? Conflicts { get; set; }
 
+        [JsonPropertyName("maintenanceHint")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? MaintenanceHint { get; set; }
+
         [JsonPropertyName("knowledgeGap")]
         public bool KnowledgeGap { get; set; }
 
@@ -470,11 +474,5 @@ namespace RevitMCP.Shared.Knowledge
         public int Demoted { get; set; }
         public int Archived { get; set; }
         public int Conflicted { get; set; }
-    }
-
-    /// <summary>Request for a consolidation pass.</summary>
-    public class ConsolidateKnowledgeRequest
-    {
-        public bool DryRun { get; set; } = true;
     }
 }

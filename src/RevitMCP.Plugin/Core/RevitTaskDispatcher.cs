@@ -2,14 +2,11 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Autodesk.Revit.UI;
+using RevitMCP.Plugin.Failures;
 using RevitMCP.Shared.Ipc;
 
 namespace RevitMCP.Plugin.Core
 {
-    public class RevitTask : QueuedTask<UIApplication>
-    {
-    }
-
     public class RevitTaskDispatcher : IExternalEventHandler
     {
         private readonly ExternalEvent? _externalEvent;
@@ -100,7 +97,10 @@ namespace RevitMCP.Plugin.Core
 
         public void Execute(UIApplication app)
         {
-            _inner.Execute(app);
+            using (SmartFailuresScope.Attach(app))
+            {
+                _inner.Execute(app);
+            }
         }
 
         /// <summary>

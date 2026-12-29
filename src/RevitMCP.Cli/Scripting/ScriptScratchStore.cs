@@ -169,8 +169,9 @@ namespace RevitMCP.Cli.Scripting
                                 f.Extension.Equals(".csx", StringComparison.OrdinalIgnoreCase))
                     .ToList();
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptScratchStore", caughtEx);
                 return 0;
             }
 
@@ -214,8 +215,9 @@ namespace RevitMCP.Cli.Scripting
                 file.Delete();
                 return true;
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptScratchStore", caughtEx);
                 // File may be open in an editor; skip silently.
                 return false;
             }

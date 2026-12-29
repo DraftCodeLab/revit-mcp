@@ -35,8 +35,9 @@ namespace RevitMCP.Plugin.Logging
                     File.AppendAllText(logFile, line + Environment.NewLine);
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("AuditLogger", caughtEx);
                 // Never crash the host on logger errors
             }
         }

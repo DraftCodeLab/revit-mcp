@@ -19,22 +19,15 @@ param (
     [string]$ConfigOutputPath = "",
 
     [Parameter()]
-    [string]$McpName = "RevitMCP",
-
-    [Parameter()]
-    [string]$McpTitle = "Revit MCP",
-
-    [Parameter()]
-    [string]$ManifestUrl = "https://github.com/DraftCodeLab/revit-mcp/releases/latest/download/update-manifest.json",
-
-    [Parameter()]
-    [string]$RepoUrl = "https://github.com/DraftCodeLab/revit-mcp",
-
-    [Parameter()]
     [int]$MaxReleases = 20
 )
 
 $ErrorActionPreference = "Stop"
+
+$McpName = "RevitMCP"
+$McpTitle = "DraftCode Revit MCP"
+$ManifestUrl = "https://github.com/DraftCodeLab/revit-mcp/releases/latest/download/update-manifest.json"
+$RepoUrl = "https://github.com/DraftCodeLab/revit-mcp"
 
 $cleanVersion = $AppVersion.Trim().TrimStart('v', 'V')
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)

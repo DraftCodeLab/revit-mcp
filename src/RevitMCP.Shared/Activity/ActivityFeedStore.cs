@@ -113,8 +113,9 @@ namespace RevitMCP.Shared.Activity
                         result.Add(ev);
                     }
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ActivityFeedStore", caughtEx);
                     // Skip malformed line without failing the feed.
                 }
             }
@@ -159,7 +160,7 @@ namespace RevitMCP.Shared.Activity
                             keep = true;
                         }
                     }
-                    catch { }
+                    catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ActivityFeedStore", caughtEx); }
 
                     if (keep) sb.Append(line).Append('\n');
                     else changed = true;
@@ -170,7 +171,7 @@ namespace RevitMCP.Shared.Activity
                 string tmp = _filePath + ".tmp";
                 File.WriteAllText(tmp, sb.ToString(), Utf8NoBom);
                 File.Copy(tmp, _filePath, overwrite: true);
-                try { File.Delete(tmp); } catch { }
+                try { File.Delete(tmp); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ActivityFeedStore", caughtEx); }
             });
         }
 
@@ -218,7 +219,7 @@ namespace RevitMCP.Shared.Activity
                             }
                         }
                     }
-                    catch { }
+                    catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ActivityFeedStore", caughtEx); }
 
                     if (!remove)
                     {
@@ -229,7 +230,7 @@ namespace RevitMCP.Shared.Activity
                 string tmp = _filePath + ".tmp";
                 File.WriteAllText(tmp, sb.ToString(), Utf8NoBom);
                 File.Copy(tmp, _filePath, overwrite: true);
-                try { File.Delete(tmp); } catch { }
+                try { File.Delete(tmp); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ActivityFeedStore", caughtEx); }
             });
         }
 
@@ -268,10 +269,11 @@ namespace RevitMCP.Shared.Activity
                 string tmp = _filePath + ".tmp";
                 File.WriteAllText(tmp, sb.ToString(), Utf8NoBom);
                 File.Copy(tmp, _filePath, overwrite: true);
-                try { File.Delete(tmp); } catch { }
+                try { File.Delete(tmp); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ActivityFeedStore", caughtEx); }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ActivityFeedStore", caughtEx);
                 // Best-effort rotation; never fail callers.
             }
         }
@@ -295,15 +297,16 @@ namespace RevitMCP.Shared.Activity
                 if (!acquired) return;
                 action();
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ActivityFeedStore", caughtEx);
                 // Best-effort persistence; never crash Revit or CLI.
             }
             finally
             {
                 if (acquired && mutex != null)
                 {
-                    try { mutex.ReleaseMutex(); } catch { }
+                    try { mutex.ReleaseMutex(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ActivityFeedStore", caughtEx); }
                 }
                 mutex?.Dispose();
             }

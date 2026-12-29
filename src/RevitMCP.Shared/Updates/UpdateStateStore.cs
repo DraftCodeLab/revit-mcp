@@ -63,8 +63,9 @@ namespace RevitMCP.Shared.Updates
 
                 return JsonSerializer.Deserialize<UpdateState>(json, JsonOptions) ?? new UpdateState();
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateStateStore", caughtEx);
                 return new UpdateState();
             }
         }
@@ -100,8 +101,9 @@ namespace RevitMCP.Shared.Updates
 
                 return JsonSerializer.Deserialize<PendingInstallRecord>(json, JsonOptions);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateStateStore", caughtEx);
                 return null;
             }
         }
@@ -123,8 +125,9 @@ namespace RevitMCP.Shared.Updates
                 if (File.Exists(path))
                     File.Delete(path);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateStateStore", caughtEx);
                 // Ignore cleanup failures
             }
         }
@@ -150,8 +153,9 @@ namespace RevitMCP.Shared.Updates
                         File.Replace(tempPath, filePath, null);
                         return;
                     }
-                    catch
+                    catch (Exception caughtEx)
                     {
+                        RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateStateStore", caughtEx);
                         File.Delete(filePath);
                     }
                 }
@@ -162,7 +166,7 @@ namespace RevitMCP.Shared.Updates
             {
                 if (File.Exists(tempPath))
                 {
-                    try { File.Delete(tempPath); } catch { /* ignore */ }
+                    try { File.Delete(tempPath); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateStateStore", caughtEx); }
                 }
             }
         }
@@ -180,8 +184,9 @@ namespace RevitMCP.Shared.Updates
 
                 return JsonSerializer.Deserialize<UpdateConfig>(json, JsonOptions);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateStateStore", caughtEx);
                 return null;
             }
         }

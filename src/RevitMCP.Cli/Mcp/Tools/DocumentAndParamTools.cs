@@ -7,11 +7,11 @@ using RevitMCP.Shared.Protocol;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
-    public class ManageParametersTool : IMcpTool
+    public class ManageParametersTool : RevitProxyToolBase<ManageParametersRequest, ManageParametersResult>
     {
-        public string Name => "manage_parameters";
-        public string Description => "Batch read or write INSTANCE parameters on project elements (walls, floors, beams, columns, family instances, rooms, ...) by name, BuiltInParameter, or GUID, with automatic metric/SI unit conversion (e.g. mm, m, m2, degrees). Operates on elements in the active document, not on family type definitions. To add/update/rename/remove parameters or formulas inside a FAMILY (shared parameters, per-type values, family types), use family_parameters instead.";
-        public object InputSchema => new
+        public override string Name => "manage_parameters";
+        public override string Description => "Batch read or write INSTANCE parameters on project elements (walls, floors, beams, columns, family instances, rooms, ...) by name, BuiltInParameter, or GUID, with automatic metric/SI unit conversion (e.g. mm, m, m2, degrees). Operates on elements in the active document, not on family type definitions. To add/update/rename/remove parameters or formulas inside a FAMILY (shared parameters, per-type values, family types), use family_parameters instead.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -58,15 +58,6 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary", "elementIds" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ManageParametersRequest>(json, context.JsonOptions) ?? new ManageParametersRequest();
-            var result = await client.ManageParametersAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 
     public class ManageDocumentsTool : IMcpTool
@@ -79,8 +70,9 @@ namespace RevitMCP.Cli.Mcp.Tools
             "Use documentTitle to target a non-active document; open with activate=true to bring the opened document to the foreground. " +
             "Before 'open', call inspect_model_file: it checks the saved release (opening an older model is refused unless allowUpgrade=true — upgrading is a last resort requiring explicit user consent) " +
             "and worksharingRole ('non_workshared', 'central', 'local'). " +
-            "For a workshared CENTRAL model, pass createLocal=true (with optional localPath) to create and open a local copy, or detachMode ('preserve_worksets'/'discard_worksets') for an isolated detached copy; " +
+            "For a workshared CENTRAL model, pass createLocal=true to create and open a local copy in Revit's configured local files directory (Revit.ini [Directories] ProjectPath; reuses an already-open local copy if present), or detachMode ('preserve_worksets'/'discard_worksets') for an isolated detached copy; " +
             "direct opening of a central model is refused by default unless allowDirectCentralOpen=true. " +
+            "If a local copy (worksharingRole='local') is ALREADY open in Revit, work, edit, and 'save' directly in it — NEVER reopen the central file or create another local copy. " +
             "In a workshared local copy, 'save' saves only the local file, while 'sync_with_central' pushes changes to central and relinquishes worksets (call 'sync_with_central' only when the user asks).";
         public object InputSchema => new
         {
@@ -163,12 +155,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 createLocal = new
                 {
                     type = "boolean",
-                    description = "For 'open' on a workshared central model: create a new local copy via WorksharingUtils.CreateNewLocal and open that local copy (default false). Supports both local 'save' and 'sync_with_central'. Cannot be combined with detachMode."
-                },
-                localPath = new
-                {
-                    type = "string",
-                    description = "Optional destination .rvt file path when createLocal=true. If omitted, a non-colliding '<ModelName>_<User>.rvt' file is created in the user's Documents folder. Fails with LOCAL_FILE_EXISTS if an explicit localPath already exists."
+                    description = "For 'open' on a workshared central model: create a new local copy in Revit's configured local files folder (Revit.ini [Directories] ProjectPath) via WorksharingUtils.CreateNewLocal and open it (default false). If a local copy of that central model is already open in Revit, activates it instead of creating a duplicate. Supports both local 'save' and 'sync_with_central'. Cannot be combined with detachMode."
                 },
                 allowDirectCentralOpen = new
                 {
@@ -204,15 +191,22 @@ namespace RevitMCP.Cli.Mcp.Tools
             string json = arguments?.ToJsonString() ?? "{}";
             var req = JsonSerializer.Deserialize<ManageDocumentsRequest>(json, context.JsonOptions) ?? new ManageDocumentsRequest();
             var result = await client.ManageDocumentsAsync(req, cancellationToken).ConfigureAwait(false);
+            bool isFamilyContext =
+                (result.ActiveDocument?.IsFamilyDocument == true) ||
+                (result.CreatedDocument?.IsFamilyDocument == true);
+            if (isFamilyContext && string.IsNullOrWhiteSpace(result.Hint))
+            {
+                result.Hint = "Active document is a Family (.rfa). Call describe_tool(group: \"family\") to inspect inspect_family, family_parameters (incl. copy, lookup tables, flex_test), and manage_family_geometry before writing raw C#.";
+            }
             return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
         }
     }
 
-    public class ExportScheduleTool : IMcpTool
+    public class ExportScheduleTool : RevitProxyToolBase<ExportScheduleRequest, ExportScheduleResult>
     {
-        public string Name => "export_schedule";
-        public string Description => "Read Revit schedule tables (ViewSchedule) into structured rows and columns (e.g. steel takeoffs, room finishes, door/window schedules, material takeoffs). Action 'list' returns available schedules, action 'get_data' returns table headers and rows.";
-        public object InputSchema => new
+        public override string Name => "export_schedule";
+        public override string Description => "Read Revit schedule tables (ViewSchedule) into structured rows and columns (e.g. steel takeoffs, room finishes, door/window schedules, material takeoffs). Action 'list' returns available schedules, action 'get_data' returns table headers and rows.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -246,14 +240,5 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ExportScheduleRequest>(json, context.JsonOptions) ?? new ExportScheduleRequest();
-            var result = await client.ExportScheduleAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 }

@@ -84,7 +84,7 @@ namespace RevitMCP.Tests
         public void ShouldCopy_Honors_Include_And_Exclude()
         {
             Assert.True(FamilyParameterFilters.ShouldCopy("Ширина", null, null));
-            Assert.True(FamilyParameterFilters.ShouldCopy("Ширина", new string[0], new[] { "ADSK_*" }));
+            Assert.True(FamilyParameterFilters.ShouldCopy("Ширина", Array.Empty<string>(), new[] { "ADSK_*" }));
 
             Assert.True(FamilyParameterFilters.ShouldCopy("Ширина", new[] { "Ширин*" }, null));
             Assert.False(FamilyParameterFilters.ShouldCopy("Высота", new[] { "Ширин*" }, null));

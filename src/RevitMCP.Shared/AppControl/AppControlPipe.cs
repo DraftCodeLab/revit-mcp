@@ -73,8 +73,9 @@ namespace RevitMCP.Shared.AppControl
                 client.Flush();
                 return true;
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("AppControlPipe", caughtEx);
                 return false;
             }
         }
@@ -118,8 +119,9 @@ namespace RevitMCP.Shared.AppControl
             {
                 initialServer = CreateServerStream();
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("AppControlPipe", caughtEx);
                 initialServer = null;
             }
 
@@ -144,8 +146,8 @@ namespace RevitMCP.Shared.AppControl
         public void Stop()
         {
             if (_cts == null) return;
-            try { _cts.Cancel(); } catch { }
-            try { _loopTask?.Wait(TimeSpan.FromMilliseconds(300)); } catch { }
+            try { _cts.Cancel(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("AppControlPipe", caughtEx); }
+            try { _loopTask?.Wait(TimeSpan.FromMilliseconds(300)); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("AppControlPipe", caughtEx); }
             _cts.Dispose();
             _cts = null;
             _loopTask = null;
@@ -191,12 +193,12 @@ namespace RevitMCP.Shared.AppControl
                                     var msg = JsonSerializer.Deserialize<AppControlMessage>(line!, JsonOptions);
                                     if (msg != null)
                                     {
-                                        try { _onMessage(msg); } catch { }
+                                        try { _onMessage(msg); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("AppControlPipe", caughtEx); }
                                     }
                                 }
                             }
                         }
-                        catch { }
+                        catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("AppControlPipe", caughtEx); }
                     }, CancellationToken.None);
                 }
                 catch (OperationCanceledException)
@@ -204,12 +206,13 @@ namespace RevitMCP.Shared.AppControl
                     server?.Dispose();
                     break;
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("AppControlPipe", caughtEx);
                     server?.Dispose();
                     if (!ct.IsCancellationRequested)
                     {
-                        try { await Task.Delay(50, ct).ConfigureAwait(false); } catch { break; }
+                        try { await Task.Delay(50, ct).ConfigureAwait(false); } catch (Exception innerCaughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("AppControlPipe", innerCaughtEx); break; }
                     }
                 }
             }

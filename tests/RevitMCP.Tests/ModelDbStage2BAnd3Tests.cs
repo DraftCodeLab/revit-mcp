@@ -11,27 +11,17 @@ using RevitMCP.Cli.Mcp;
 using RevitMCP.Cli.Mcp.Tools;
 using RevitMCP.Shared;
 using RevitMCP.Shared.Commands;
+using RevitMCP.Tests.TestHelpers;
 using Xunit;
 
 namespace RevitMCP.Tests
 {
-    public class ModelDbStage2BAnd3Tests : IDisposable
+    public class ModelDbStage2BAnd3Tests : TempDirectoryTestBase
     {
-        private readonly string _tempRoot;
+        private string _tempRoot => TempRoot;
 
-        public ModelDbStage2BAnd3Tests()
+        public ModelDbStage2BAnd3Tests() : base("RevitMCP_Stage2B3Tests_")
         {
-            _tempRoot = Path.Combine(Path.GetTempPath(), "RevitMCP_Stage2B3Tests_" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(_tempRoot);
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, recursive: true);
-            }
-            catch { }
         }
 
         private string WriteDumpFile(IEnumerable<ModelDbDumpRecord> records)

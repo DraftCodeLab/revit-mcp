@@ -195,100 +195,55 @@ namespace RevitMCP.Cli.Updates
             return 0;
         }
 
-        private static async Task<UpdateManifest> FetchManifestAsync(
+        private static Task<UpdateManifest> FetchManifestAsync(
             string manifestUrl, string title, string currentVersion, CancellationToken ct)
         {
-            using var handler = new HttpClientHandler { AllowAutoRedirect = true };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd($"{SanitizeToken(title)}-Updater/{SanitizeToken(currentVersion)}");
-            client.DefaultRequestHeaders.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
-
-            using HttpResponseMessage response = await client.GetAsync(manifestUrl, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            UpdateManifest? manifest = JsonSerializer.Deserialize<UpdateManifest>(json, UpdateStateStore.JsonOptions);
-            if (manifest == null || string.IsNullOrWhiteSpace(manifest.LatestVersion))
-            {
-                throw new InvalidDataException("The update manifest is empty or malformed.");
-            }
-
-            return manifest;
+            return UpdateHttpClient.FetchManifestAsync(manifestUrl, $"{title}-Updater", currentVersion, ct);
         }
 
         private static async Task<string> DownloadInstallerAsync(
             AvailableUpdateInfo update, string root, string title, string currentVersion, CancellationToken ct)
         {
             string updatesDir = UpdateStateStore.GetUpdatesDirectory(root);
-            Directory.CreateDirectory(updatesDir);
-
             string fileName = string.IsNullOrWhiteSpace(update.InstallerFile)
                 ? $"RevitMCP-Setup-{update.Version}.exe"
                 : Path.GetFileName(update.InstallerFile);
-            string finalPath = Path.Combine(updatesDir, fileName);
-            string partPath = finalPath + ".part";
 
-            if (File.Exists(finalPath) && UpdateStateStore.VerifyFileSha256(finalPath, update.Sha256))
-            {
-                Console.WriteLine($"Using the cached installer: {finalPath}");
-                return finalPath;
-            }
+            long nextReport = -1;
+            long reportStep = 0;
+            bool printedDownload = false;
 
-            if (File.Exists(partPath))
-            {
-                try { File.Delete(partPath); } catch { /* ignore */ }
-            }
-
-            Console.WriteLine($"Downloading {fileName}...");
-
-            using (var handler = new HttpClientHandler { AllowAutoRedirect = true })
-            using (var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) })
-            {
-                client.DefaultRequestHeaders.UserAgent.ParseAdd(
-                    $"{SanitizeToken(title)}-Updater/{SanitizeToken(currentVersion)}");
-
-                using HttpResponseMessage response = await client
-                    .GetAsync(update.InstallerUrl, HttpCompletionOption.ResponseHeadersRead, ct)
-                    .ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
-
-                long totalBytes = response.Content.Headers.ContentLength ?? update.SizeBytes;
-                long reportStep = Math.Max(totalBytes / 10, 1);
-                long nextReport = reportStep;
-
-                await using Stream httpStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-                await using var fileStream = new FileStream(
-                    partPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true);
-
-                byte[] buffer = new byte[65536];
-                long totalRead = 0;
-                int bytesRead;
-                while ((bytesRead = await httpStream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            string finalPath = await UpdateHttpClient.DownloadInstallerAsync(
+                update,
+                updatesDir,
+                $"{title}-Updater",
+                currentVersion,
+                requireSha256: true,
+                onUsingCached: cached => Console.WriteLine($"Using the cached installer: {cached}"),
+                onProgress: p =>
                 {
-                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), ct).ConfigureAwait(false);
-                    totalRead += bytesRead;
-
-                    if (totalRead >= nextReport)
+                    if (p.IsVerifying)
                     {
-                        PrintProgress(totalRead, totalBytes);
+                        if (printedDownload) Console.WriteLine();
+                        Console.WriteLine("Verifying SHA-256...");
+                        return;
+                    }
+
+                    if (!printedDownload)
+                    {
+                        Console.WriteLine($"Downloading {fileName}...");
+                        reportStep = Math.Max(p.TotalBytes / 10, 1);
+                        nextReport = reportStep;
+                        printedDownload = true;
+                    }
+
+                    if (p.BytesReceived >= nextReport)
+                    {
+                        PrintProgress(p.BytesReceived, p.TotalBytes);
                         nextReport += reportStep;
                     }
-                }
-            }
-
-            Console.WriteLine();
-            Console.WriteLine("Verifying SHA-256...");
-            if (!UpdateStateStore.VerifyFileSha256(partPath, update.Sha256))
-            {
-                try { File.Delete(partPath); } catch { /* ignore */ }
-                throw new InvalidDataException("SHA-256 mismatch: the downloaded installer was discarded.");
-            }
-
-            if (File.Exists(finalPath))
-            {
-                File.Delete(finalPath);
-            }
-            File.Move(partPath, finalPath);
+                },
+                ct: ct).ConfigureAwait(false);
 
             return finalPath;
         }
@@ -307,57 +262,15 @@ namespace RevitMCP.Cli.Updates
 
         public static string FormatSize(long bytes)
         {
-            if (bytes < 1024)
-            {
-                return $"{bytes} B";
-            }
-
+            if (bytes < 1024) return $"{bytes} B";
             double kb = bytes / 1024.0;
-            if (kb < 1024)
-            {
-                return $"{kb.ToString("0.0", CultureInfo.InvariantCulture)} KB";
-            }
-
+            if (kb < 1024) return $"{kb.ToString("0.0", CultureInfo.InvariantCulture)} KB";
             double mb = kb / 1024.0;
             return mb < 1024
                 ? $"{mb.ToString("0.0", CultureInfo.InvariantCulture)} MB"
                 : $"{(mb / 1024.0).ToString("0.00", CultureInfo.InvariantCulture)} GB";
         }
 
-        internal static int[] FindRevitProcesses()
-        {
-            try
-            {
-                return Process.GetProcessesByName("Revit")
-                    .Select(p =>
-                    {
-                        int id = p.Id;
-                        p.Dispose();
-                        return id;
-                    })
-                    .OrderBy(id => id)
-                    .ToArray();
-            }
-            catch
-            {
-                return Array.Empty<int>();
-            }
-        }
-
-        private static string SanitizeToken(string? raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return "1.0.0";
-
-            char[] chars = raw!.Trim().ToCharArray();
-            for (int i = 0; i < chars.Length; i++)
-            {
-                char c = chars[i];
-                if (!char.IsLetterOrDigit(c) && c != '.' && c != '-' && c != '_')
-                {
-                    chars[i] = '_';
-                }
-            }
-            return new string(chars);
-        }
+        internal static int[] FindRevitProcesses() => RevitProcessProbe.FindRevitProcessIds();
     }
 }

@@ -22,7 +22,7 @@ namespace RevitMCP.Shared.Ipc
         }
     }
 
-    public class NdJsonStreamReader
+    public class NdJsonStreamReader : IDisposable
     {
         private readonly StreamReader _reader;
         private readonly JsonSerializerOptions _jsonOptions;
@@ -65,9 +65,15 @@ namespace RevitMCP.Shared.Ipc
             return await _reader.ReadLineAsync().ConfigureAwait(false);
 #endif
         }
+
+        public void Dispose()
+        {
+            _reader.Dispose();
+            GC.SuppressFinalize(this);
+        }
     }
 
-    public class NdJsonStreamWriter
+    public class NdJsonStreamWriter : IDisposable
     {
         private readonly StreamWriter _writer;
         private readonly JsonSerializerOptions _jsonOptions;
@@ -102,6 +108,13 @@ namespace RevitMCP.Shared.Ipc
             {
                 _writeLock.Release();
             }
+        }
+
+        public void Dispose()
+        {
+            _writer.Dispose();
+            _writeLock.Dispose();
+            GC.SuppressFinalize(this);
         }
     }
 }

@@ -17,8 +17,9 @@ namespace RevitMCP.App.Updates
                 string line = $"{DateTime.UtcNow:O} {message}{Environment.NewLine}";
                 File.AppendAllText(Path.Combine(dir, "updater.log"), line);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateLog", caughtEx);
                 // Logging must never break the app.
             }
         }

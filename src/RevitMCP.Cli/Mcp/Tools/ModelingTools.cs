@@ -7,11 +7,11 @@ using RevitMCP.Shared.Protocol;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
-    public class TransformElementsTool : IMcpTool
+    public class TransformElementsTool : RevitProxyToolBase<TransformElementsRequest, TransformElementsResult>
     {
-        public string Name => "transform_elements";
-        public string Description => "Transform existing elements in Revit: move by vector (mm), rotate around an axis by angle (degrees), copy by vector (mm), or delete elements. All points/vectors are in millimeters in PROJECT (world) coordinates (same frame as query_elements boundingBox and inspect_element_geometry). Use query_elements to find the element IDs first. Changes are committed immediately — this tool has no dryRun; for a reversible trial use execute_csharp with dryRun=true.";
-        public object InputSchema => new
+        public override string Name => "transform_elements";
+        public override string Description => "Transform existing elements in Revit: move by vector (mm), rotate around an axis by angle (degrees), copy by vector (mm), or delete elements. All points/vectors are in millimeters in PROJECT (world) coordinates (same frame as query_elements boundingBox and inspect_element_geometry). Use query_elements to find the element IDs first. Changes are committed immediately — this tool has no dryRun; for a reversible trial use execute_csharp with dryRun=true.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -79,22 +79,13 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary", "action", "elementIds" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<TransformElementsRequest>(json, context.JsonOptions) ?? new TransformElementsRequest();
-            var result = await client.TransformElementsAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 
-    public class CreateElementsTool : IMcpTool
+    public class CreateElementsTool : RevitProxyToolBase<CreateElementsRequest, CreateElementsResult>
     {
-        public string Name => "create_elements";
-        public string Description => "Create BIM and Structural elements in Revit: walls, slabs/floors (polygonal with holes in mm), beams (linear structural framing in mm), columns (vertical structural columns with offsets and rotation), area reinforcement (multi-layer with spacings), rebars (shape-driven/curves), levels, grids, family instances, rooms, or model curves. All coordinates are in millimeters in PROJECT (world) coordinates (same frame as query_elements boundingBox and transform_elements). Use inspect_schema / query_elements to discover level IDs, family symbols and host elements first. Changes are committed immediately — this tool has no dryRun; for a reversible trial use execute_csharp with dryRun=true.";
-        public object InputSchema => new
+        public override string Name => "create_elements";
+        public override string Description => "Create BIM and Structural elements in Revit: walls, slabs/floors (polygonal with holes in mm), beams (linear structural framing in mm), columns (vertical structural columns with offsets and rotation), area reinforcement (multi-layer with spacings), rebars (shape-driven/curves), levels, grids, family instances, rooms, or model curves. All coordinates are in millimeters in PROJECT (world) coordinates (same frame as query_elements boundingBox and transform_elements). Use inspect_schema / query_elements to discover level IDs, family symbols and host elements first. Changes are committed immediately — this tool has no dryRun; for a reversible trial use execute_csharp with dryRun=true.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -277,14 +268,5 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary", "action" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<CreateElementsRequest>(json, context.JsonOptions) ?? new CreateElementsRequest();
-            var result = await client.CreateElementsAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 }

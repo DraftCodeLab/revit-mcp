@@ -7,27 +7,17 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using RevitMCP.Cli.Database;
 using RevitMCP.Shared.Commands;
+using RevitMCP.Tests.TestHelpers;
 using Xunit;
 
 namespace RevitMCP.Tests
 {
-    public class ModelDbStage5Tests : IDisposable
+    public class ModelDbStage5Tests : TempDirectoryTestBase
     {
-        private readonly string _tempRoot;
+        private string _tempRoot => TempRoot;
 
-        public ModelDbStage5Tests()
+        public ModelDbStage5Tests() : base("RevitMCP_Stage5Tests_")
         {
-            _tempRoot = Path.Combine(Path.GetTempPath(), "RevitMCP_Stage5Tests_" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(_tempRoot);
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, recursive: true);
-            }
-            catch { }
         }
 
         private string WriteDumpFile(IEnumerable<ModelDbDumpRecord> records)
@@ -47,7 +37,8 @@ namespace RevitMCP.Tests
             string dumpPath,
             bool includeViews = false,
             bool includeGeometry = false,
-            bool includeRelations = false)
+            bool includeRelations = false,
+            bool includeWarnings = false)
         {
             return new SyncDbPluginResult
             {
@@ -57,11 +48,13 @@ namespace RevitMCP.Tests
                 DocPath = @"C:\Projects\Stage5Model.rvt",
                 RevitVersion = "2025",
                 IsWorkshared = true,
+                WorksharingRole = "local",
                 DumpFilePath = dumpPath,
                 IncludeParams = true,
                 IncludeViews = includeViews,
                 IncludeGeometry = includeGeometry,
                 IncludeRelations = includeRelations,
+                IncludeWarnings = includeWarnings,
                 ExportDurationMs = 15
             };
         }
@@ -332,6 +325,148 @@ namespace RevitMCP.Tests
             });
             Assert.True(afterClean.Success, afterClean.ErrorMessage);
             Assert.Equal(0L, Convert.ToInt64(afterClean.Rows[0][0]));
+        }
+
+        [Fact]
+        public void ModelWarnings_ImportViewJoinAndResyncClean()
+        {
+            var store = new ModelDbStore(Path.Combine(_tempRoot, "db"));
+
+            string dump = WriteDumpFile(new[]
+            {
+                new ModelDbDumpRecord { Kind = "lvl", UniqueId = "lvl-1", ElementId = 10, Name = "Этаж 01", ElevMm = 0 },
+                new ModelDbDumpRecord { Kind = "el", UniqueId = "wall-1", ElementId = 100, Category = "Стены", CategoryId = -2000011, FamilyName = "Базовая стена", TypeName = "Кирпич 250", LevelUniqueId = "lvl-1" },
+                new ModelDbDumpRecord { Kind = "el", UniqueId = "wall-2", ElementId = 101, Category = "Стены", CategoryId = -2000011, FamilyName = "Базовая стена", TypeName = "Кирпич 250", LevelUniqueId = "lvl-1" },
+                new ModelDbDumpRecord
+                {
+                    Kind = "warn",
+                    WarningId = 1,
+                    WarningDefinitionId = "11111111-2222-3333-4444-555555555555",
+                    WarningSeverity = "Warning",
+                    WarningDescription = "Выделенные стены перекрываются.",
+                    WarningFailingElementIds = new System.Collections.Generic.List<long> { 100, 101 },
+                    WarningAdditionalElementIds = new System.Collections.Generic.List<long> { 999 } // outside synced categories
+                },
+                new ModelDbDumpRecord
+                {
+                    Kind = "warn",
+                    WarningId = 2,
+                    WarningDefinitionId = "11111111-2222-3333-4444-555555555555",
+                    WarningSeverity = "Warning",
+                    WarningDescription = "Выделенные стены перекрываются.",
+                    WarningFailingElementIds = new System.Collections.Generic.List<long> { 100 }
+                }
+            });
+
+            SyncDbResult sync = store.ImportDump(CreatePluginResult("doc-warn", dump, includeWarnings: true));
+            Assert.True(sync.Success, sync.ErrorMessage);
+            Assert.True(sync.IncludeWarnings);
+            Assert.Equal(2, sync.WarningCount);
+            Assert.Equal("local", sync.WorksharingRole);
+
+            // Group by definition_id
+            QuerySqlResult grouped = store.QuerySql(new QuerySqlRequest
+            {
+                DocKey = "doc-warn",
+                Sql = "SELECT definition_id, COUNT(*), SUM(element_count) FROM warnings GROUP BY definition_id;"
+            });
+            Assert.True(grouped.Success, grouped.ErrorMessage);
+            Assert.Equal(1, grouped.RowCount);
+            Assert.Equal("11111111-2222-3333-4444-555555555555", grouped.Rows[0][0]);
+            Assert.Equal(2L, Convert.ToInt64(grouped.Rows[0][1]));
+            Assert.Equal(4L, Convert.ToInt64(grouped.Rows[0][2])); // 3 + 1
+
+            // v_warnings resolves synced elements and keeps out-of-scope element_id with NULL unique_id
+            QuerySqlResult viewRows = store.QuerySql(new QuerySqlRequest
+            {
+                DocKey = "doc-warn",
+                Sql = "SELECT role, element_id, unique_id, category, level_name FROM v_warnings WHERE warning_id = 1 ORDER BY element_id;"
+            });
+            Assert.True(viewRows.Success, viewRows.ErrorMessage);
+            Assert.Equal(3, viewRows.RowCount);
+            Assert.Equal("failing", viewRows.Rows[0][0]);
+            Assert.Equal(100L, Convert.ToInt64(viewRows.Rows[0][1]));
+            Assert.Equal("wall-1", viewRows.Rows[0][2]);
+            Assert.Equal("Стены", viewRows.Rows[0][3]);
+            Assert.Equal("Этаж 01", viewRows.Rows[0][4]);
+            Assert.Equal("additional", viewRows.Rows[2][0]);
+            Assert.Equal(999L, Convert.ToInt64(viewRows.Rows[2][1]));
+            Assert.Null(viewRows.Rows[2][2]);
+
+            // Re-sync without includeWarnings clears warnings cleanly
+            string dumpClean = WriteDumpFile(new[]
+            {
+                new ModelDbDumpRecord { Kind = "el", UniqueId = "wall-1", ElementId = 100, Category = "Стены", CategoryId = -2000011 }
+            });
+            SyncDbResult resync = store.ImportDump(CreatePluginResult("doc-warn", dumpClean));
+            Assert.True(resync.Success, resync.ErrorMessage);
+            Assert.Equal(0, resync.WarningCount);
+
+            QuerySqlResult afterClean = store.QuerySql(new QuerySqlRequest
+            {
+                DocKey = "doc-warn",
+                Sql = "SELECT COUNT(*) FROM warnings;"
+            });
+            Assert.True(afterClean.Success, afterClean.ErrorMessage);
+            Assert.Equal(0L, Convert.ToInt64(afterClean.Rows[0][0]));
+        }
+
+        [Fact]
+        public void AnnotationCatalogTables_AndSheetTitleBlockDimensions_ImportAndQuery()
+        {
+            var store = new ModelDbStore(Path.Combine(_tempRoot, "db"));
+
+            string dump = WriteDumpFile(new[]
+            {
+                new ModelDbDumpRecord { Kind = "el", UniqueId = "sh-1", ElementId = 500, Category = "Листы", CategoryId = -2003100 },
+                new ModelDbDumpRecord
+                {
+                    Kind = "sh",
+                    UniqueId = "sh-1",
+                    SheetNumber = "Т-01",
+                    SheetName = "Тест",
+                    TitleBlockTypeId = 1215909,
+                    SheetWidthMm = 210.0,
+                    SheetHeightMm = 297.0
+                },
+                new ModelDbDumpRecord { Kind = "at_tag", ElementId = 1001, FamilyName = "Марка стены", TypeName = "Марка", Category = "Марки стен", BuiltInCategoryName = "OST_WallTags", IsActive = true },
+                new ModelDbDumpRecord { Kind = "at_dim", ElementId = 1002, FamilyName = "Линейный", TypeName = "ADSK_2.5", StyleType = "Linear" },
+                new ModelDbDumpRecord { Kind = "at_txt", ElementId = 1003, TypeName = "ADSK_2.5", TextSizeMm = 2.5, FontName = "ISOCPEUR", IsBold = false, IsItalic = false, Background = "Transparent" },
+                new ModelDbDumpRecord { Kind = "at_fr", ElementId = 1004, TypeName = "Сплошная серая", IsMasking = true, FgPatternName = "<Сплошная заливка>", FgColorRgb = "192,192,192" },
+                new ModelDbDumpRecord { Kind = "at_sym", ElementId = 1005, FamilyName = "Узел", TypeName = "Тип 1", Category = "Типовые аннотации", BuiltInCategoryName = "OST_GenericAnnotation", IsActive = true },
+                new ModelDbDumpRecord { Kind = "at_tb", ElementId = 1215909, FamilyName = "ADSK_ОсновнаяНадпись", TypeName = "А4К", IsActive = true },
+                new ModelDbDumpRecord { Kind = "at_rev", ElementId = 17, RevisionSequence = 1, RevisionNumber = "1", RevisionDescription = "Выпуск 1", RevisionDate = "2026-12-24", RevisionIssued = false, RevisionIssuedTo = "", RevisionIssuedBy = "", RevisionVisibility = "CloudAndTagVisible" },
+                new ModelDbDumpRecord { Kind = "at_vft", ElementId = 1008, FamilyName = "Разрез", TypeName = "Разрез здания", ViewFamilyName = "Section" }
+            });
+
+            SyncDbResult sync = store.ImportDump(CreatePluginResult("doc-cat", dump, includeViews: true));
+            Assert.True(sync.Success, sync.ErrorMessage);
+
+            var qTxt = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT type_id, text_size_mm, font_name FROM text_note_types;" });
+            Assert.True(qTxt.Success, qTxt.ErrorMessage);
+            Assert.Equal(1, qTxt.RowCount);
+            Assert.Equal(1003L, Convert.ToInt64(qTxt.Rows[0][0]));
+            Assert.Equal(2.5, Convert.ToDouble(qTxt.Rows[0][1]));
+
+            var qTag = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT type_id FROM tag_types WHERE built_in_category = 'OST_WallTags';" });
+            Assert.True(qTag.Success && qTag.RowCount == 1);
+
+            var qFr = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT fg_color_rgb, is_masking FROM filled_region_types WHERE type_id = 1004;" });
+            Assert.True(qFr.Success && qFr.RowCount == 1);
+            Assert.Equal("192,192,192", qFr.Rows[0][0]);
+
+            var qSh = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT title_block_type_id, width_mm, height_mm FROM sheets WHERE sheet_number = 'Т-01';" });
+            Assert.True(qSh.Success && qSh.RowCount == 1);
+            Assert.Equal(1215909L, Convert.ToInt64(qSh.Rows[0][0]));
+            Assert.Equal(210.0, Convert.ToDouble(qSh.Rows[0][1]));
+            Assert.Equal(297.0, Convert.ToDouble(qSh.Rows[0][2]));
+
+            var qRev = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT revision_id FROM revisions WHERE issued = 0;" });
+            Assert.True(qRev.Success && qRev.RowCount == 1);
+            Assert.Equal(17L, Convert.ToInt64(qRev.Rows[0][0]));
+
+            var qVft = store.QuerySql(new QuerySqlRequest { DocKey = "doc-cat", Sql = "SELECT type_id FROM view_family_types WHERE view_family = 'Section';" });
+            Assert.True(qVft.Success && qVft.RowCount == 1);
         }
     }
 }

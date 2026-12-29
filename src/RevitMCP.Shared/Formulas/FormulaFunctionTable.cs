@@ -52,7 +52,7 @@ namespace RevitMCP.Shared.Formulas
             if (wanted.Length == 0) return Array.Empty<string>();
 
             return Functions.Keys
-                .Select(candidate => new { candidate, distance = Distance(candidate, wanted) })
+                .Select(candidate => new { candidate, distance = RevitMCP.Shared.Text.StringDistance.Levenshtein(candidate, wanted) })
                 .Where(x => x.distance <= 2 || x.candidate.IndexOf(wanted, StringComparison.Ordinal) >= 0)
                 .OrderBy(x => x.distance)
                 .Select(x => x.candidate)
@@ -84,39 +84,9 @@ namespace RevitMCP.Shared.Formulas
             Add(new FormulaFunction("and", 2, int.MaxValue, "and(Boolean, ...) -> Boolean"));
             Add(new FormulaFunction("or", 2, int.MaxValue, "or(Boolean, ...) -> Boolean"));
             Add(new FormulaFunction("not", 1, 1, "not(Boolean) -> Boolean"));
-            Add(new FormulaFunction("size_lookup", 3, int.MaxValue, "size_lookup(table, column, default, input...) -> from a CSV lookup table; arguments are not analyzed"));
+            Add(new FormulaFunction("size_lookup", 4, int.MaxValue, "size_lookup(tableParam, \"column\", default, input1, ...) -> returns same type as default"));
 
             return map;
-        }
-
-        private static int Distance(string left, string right)
-        {
-            if (left == right) return 0;
-            if (left.Length == 0) return right.Length;
-            if (right.Length == 0) return left.Length;
-
-            var previous = new int[right.Length + 1];
-            var current = new int[right.Length + 1];
-
-            for (int j = 0; j <= right.Length; j++) previous[j] = j;
-
-            for (int i = 1; i <= left.Length; i++)
-            {
-                current[0] = i;
-                for (int j = 1; j <= right.Length; j++)
-                {
-                    int cost = left[i - 1] == right[j - 1] ? 0 : 1;
-                    current[j] = Math.Min(
-                        Math.Min(current[j - 1] + 1, previous[j] + 1),
-                        previous[j - 1] + cost);
-                }
-
-                var swap = previous;
-                previous = current;
-                current = swap;
-            }
-
-            return previous[right.Length];
         }
     }
 }

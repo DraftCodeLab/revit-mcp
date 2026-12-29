@@ -2,6 +2,14 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [5.0.0] - 2026-12-29
+
+- **License switched to GNU AGPL-3.0 (with commercial licensing option):** free for personal and internal use by engineers and design firms (including commercial projects); a commercial license is only needed for closed-source embedding, white-label distribution, or hosted SaaS without disclosing source code.
+- **Unified model export (`export_model`):** export views, sheets, and 3D models to **PDF, DWG, DXF, IFC, and NWC** from a single tool with configurable export options and file naming.
+- **Documentation & 3D view tools:** added element tagging (`manage_tags` with calibrated shelf and straight leaders), 2D annotations (`manage_annotations`: detail lines, text notes, revision clouds, filled regions), batch sheet and viewport layout (`manage_sheets`), view Visibility/Graphics (VV), 3D view creation/presets (`create_3d_view`/`set_3d_view`), and 3D view dimensioning.
+- **Project parameters & family geometry:** added `manage_project_parameters` (read-only shared parameter file inspection and category bindings across Revit 2019–2027), 3D form creation in the Family Editor (`manage_family_geometry`), plus Lookup Tables and `flex_test` in `family_parameters`.
+- **Model warnings in SQLite & stability:** `sync_db` can now export Revit warnings (`warnings`, `v_warnings`) and annotation catalogs; improved worksharing local-copy handling, added transaction conflict guards in `execute_csharp`, and completed a major codebase refactoring (489 unit tests passing, zero build warnings).
+
 ## [4.0.3] - 2026-12-24
 
 - **Clean `data\` and `cache\` folder layout with automatic migration:** all databases (`model.db`), scripts, large outputs, exports, and downloaded updates now live inside `%LocalAppData%\RevitMCP\cache\` instead of cluttering Windows `%TEMP%`, while lessons, settings, and logs are neatly grouped under `data\`. Existing data migrates automatically on first launch.

@@ -26,6 +26,7 @@ namespace RevitMCP.Cli.Mcp.Tools
         }
 
         public string Name => "manage_dialogs";
+        public bool BypassJobWrapper => true;
 
         public string Description =>
             "Inspect and dismiss modal or popup dialogs blocking a Revit instance (such as Coordination Review, missing links, warnings, or third-party add-in dialogs). " +
@@ -219,7 +220,7 @@ namespace RevitMCP.Cli.Mcp.Tools
 
             // 2. Fallback: explicit processId argument (works even before plugin registers a session, e.g. startup dialogs)
             int? argPid = null;
-            try { argPid = arguments?["processId"]?.GetValue<int>(); } catch { }
+            try { argPid = arguments?["processId"]?.GetValue<int>(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("DialogTools", caughtEx); }
             if (argPid.HasValue && argPid.Value > 0)
             {
                 pid = argPid.Value;
@@ -228,8 +229,9 @@ namespace RevitMCP.Cli.Mcp.Tools
                     using Process proc = Process.GetProcessById(pid);
                     mainHwnd = proc.MainWindowHandle.ToInt64();
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("DialogTools", caughtEx);
                     error = $"Process with PID {pid} is not running.";
                     return false;
                 }
@@ -268,12 +270,13 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     foreach (Process p in revitProcs)
                     {
-                        try { p.Dispose(); } catch { }
+                        try { p.Dispose(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("DialogTools", caughtEx); }
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("DialogTools", caughtEx);
                 // Ignore process enumeration failures
             }
 
@@ -309,7 +312,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                         : string.Empty;
                     if (msgPreview.Length > 240)
                     {
-                        msgPreview = msgPreview.Substring(0, 240) + "...";
+                        msgPreview = string.Concat(msgPreview.AsSpan(0, 240), "...");
                     }
 
                     string buttonsPreview = d.Buttons.Count > 0
@@ -321,8 +324,9 @@ namespace RevitMCP.Cli.Mcp.Tools
 
                 return $"{errorMessage} Detected open dialog(s): {string.Join("; ", parts)}";
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("DialogTools", caughtEx);
                 return errorMessage;
             }
         }

@@ -128,10 +128,11 @@ namespace RevitMCP.Shared.Ipc
             {
                 if (handler is IDisposable disposable)
                 {
-                    try { disposable.Dispose(); } catch { }
+                    try { disposable.Dispose(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("JsonRpcDispatcher", caughtEx); }
                 }
             }
             _handlers.Clear();
+            GC.SuppressFinalize(this);
         }
     }
 }

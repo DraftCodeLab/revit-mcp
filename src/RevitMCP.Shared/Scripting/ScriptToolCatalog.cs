@@ -144,7 +144,49 @@ namespace RevitMCP.Shared.Scripting
                 nameof(IRevitToolsFacade.ManageDocuments),
                 typeof(ManageDocumentsRequest),
                 typeof(ManageDocumentsResult),
-                "Tools.Call<ManageDocumentsResult>(\"manage_documents\", new { action = \"list\" })")
+                "Tools.Call<ManageDocumentsResult>(\"manage_documents\", new { action = \"list\" })"),
+
+            new ScriptToolDescriptor(
+                "manage_tags",
+                nameof(IRevitToolsFacade.ManageTags),
+                typeof(ManageTagsRequest),
+                typeof(ManageTagsResult),
+                "Tools.Call<ManageTagsResult>(\"manage_tags\", new { action = \"tag_elements\", elementIds = ids, autoStagger = true })"),
+
+            new ScriptToolDescriptor(
+                "manage_annotations",
+                nameof(IRevitToolsFacade.ManageAnnotations),
+                typeof(ManageAnnotationsRequest),
+                typeof(ManageAnnotationsResult),
+                "Tools.Call<ManageAnnotationsResult>(\"manage_annotations\", new { action = \"create_filled_region\", outerLoop = new[] { new { x = 0, y = 0 }, new { x = 1000, y = 0 }, new { x = 1000, y = 500 }, new { x = 0, y = 500 } } })"),
+
+            new ScriptToolDescriptor(
+                "manage_sheets",
+                nameof(IRevitToolsFacade.ManageSheets),
+                typeof(ManageSheetsRequest),
+                typeof(ManageSheetsResult),
+                "Tools.Call<ManageSheetsResult>(\"manage_sheets\", new { action = \"create_sheet\", sheetNumber = \"A-101\", sheetName = \"Floor Plan\" })"),
+
+            new ScriptToolDescriptor(
+                "manage_family_geometry",
+                nameof(IRevitToolsFacade.ManageFamilyGeometry),
+                typeof(ManageFamilyGeometryRequest),
+                typeof(ManageFamilyGeometryResult),
+                "Tools.Call<ManageFamilyGeometryResult>(\"manage_family_geometry\", new { action = \"create_reference_planes\", planes = new[] { new { name = \"Left\", bubbleEndMm = new { x = -100, y = -200, z = 0 }, freeEndMm = new { x = -100, y = 200, z = 0 }, isReference = \"Left\" } } })"),
+
+            new ScriptToolDescriptor(
+                "manage_project_parameters",
+                nameof(IRevitToolsFacade.ManageProjectParameters),
+                typeof(ManageProjectParametersRequest),
+                typeof(ManageProjectParametersResult),
+                "Tools.Call<ManageProjectParametersResult>(\"manage_project_parameters\", new { action = \"inspect_bindings\", sharedOnly = true })"),
+
+            new ScriptToolDescriptor(
+                "export_model",
+                nameof(IRevitToolsFacade.ExportModel),
+                typeof(ExportModelRequest),
+                typeof(ExportModelResult),
+                "Tools.Call<ExportModelResult>(\"export_model\", new { action = \"export\", format = \"pdf\", sheetNumbers = new[] { \"3Д-01\" }, outputDirectory = \"C:\\\\Exports\" })")
         };
 
         private static readonly Dictionary<string, ScriptToolDescriptor> ByName = BuildLookup();

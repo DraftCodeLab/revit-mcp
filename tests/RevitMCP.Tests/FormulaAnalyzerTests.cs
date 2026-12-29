@@ -401,5 +401,114 @@ namespace RevitMCP.Tests
             Assert.Equal(FormulaDimensions.Area, FormulaDimensions.FromSpec("Area", null));
             Assert.Equal(FormulaDimensions.Unknown, FormulaDimensions.FromSpec(null, null));
         }
+
+        [Fact]
+        public void Dotted_Parameter_Names_Are_Accepted_Without_Brackets()
+        {
+            var parameters = Parameters(
+                ("Рзм.Длина", FormulaDimensions.Length, false),
+                ("Рзм.Ширина", FormulaDimensions.Length, false),
+                ("Рзм.Высота", FormulaDimensions.Length, false));
+
+            FormulaAnalysis analysis = FamilyFormulaAnalyzer.Analyze(
+                "Рзм.Длина * Рзм.Ширина * Рзм.Высота", FormulaDimensions.Volume, parameters);
+
+            Assert.Empty(analysis.Errors);
+            Assert.Empty(analysis.Warnings);
+            Assert.Equal(FormulaDimensions.Volume, analysis.ResultDimension);
+            Assert.Equal(3, analysis.ReferencedParameters.Count);
+        }
+
+        [Fact]
+        public void Russian_And_Superscript_Units_Are_Recognized()
+        {
+            var parameters = Parameters(
+                ("О_Объем", FormulaDimensions.Volume, false),
+                ("Рзм.Длина", FormulaDimensions.Length, false));
+
+            var localizedUnits = new Dictionary<string, string>
+            {
+                { "мм", FormulaDimensions.Length },
+                { "м", FormulaDimensions.Length },
+                { "м²", FormulaDimensions.Area },
+                { "м³", FormulaDimensions.Volume }
+            };
+
+            FormulaAnalysis mass = FamilyFormulaAnalyzer.Analyze(
+                "(О_Объем / 1 м³) * 2500", FormulaDimensions.Number, parameters, null, localizedUnits);
+
+            Assert.Empty(mass.Errors);
+            Assert.Empty(mass.Warnings);
+            Assert.Equal(FormulaDimensions.Number, mass.ResultDimension);
+
+            FormulaAnalysis ruLen = FamilyFormulaAnalyzer.Analyze(
+                "if(Рзм.Длина > 100 мм, 1, 0)", FormulaDimensions.Number, parameters, null, localizedUnits);
+
+            Assert.Empty(ruLen.Errors);
+            Assert.Empty(ruLen.Warnings);
+            Assert.Equal(FormulaDimensions.Number, ruLen.ResultDimension);
+
+            // Without extraUnits, an unknown localized unit suffix falls back to Unknown (no syntax error)
+            FormulaAnalysis fallback = FamilyFormulaAnalyzer.Analyze(
+                "(О_Объем / 1 м³) * 2500", FormulaDimensions.Number, parameters);
+
+            Assert.Empty(fallback.Errors);
+
+            FormulaAnalysis siVol = FamilyFormulaAnalyzer.Analyze(
+                "(О_Объем / 1 m³) * 2500", FormulaDimensions.Number, parameters);
+
+            Assert.Empty(siVol.Errors);
+            Assert.Empty(siVol.Warnings);
+            Assert.Equal(FormulaDimensions.Number, siVol.ResultDimension);
+        }
+
+        [Fact]
+        public void Text_And_Boolean_Arithmetic_And_Comparisons_Warn()
+        {
+            var parameters = Parameters(
+                ("Текст1", FormulaDimensions.Text, false),
+                ("Текст2", FormulaDimensions.Text, false),
+                ("Флаг1", FormulaDimensions.Boolean, false),
+                ("Флаг2", FormulaDimensions.Boolean, false));
+
+            Assert.NotEmpty(FamilyFormulaAnalyzer.Analyze("Текст1 + Текст2", FormulaDimensions.Text, parameters).Warnings);
+            Assert.NotEmpty(FamilyFormulaAnalyzer.Analyze("Текст1 * 2", FormulaDimensions.Text, parameters).Warnings);
+            Assert.NotEmpty(FamilyFormulaAnalyzer.Analyze("Текст1 / Текст2", FormulaDimensions.Number, parameters).Warnings);
+            Assert.NotEmpty(FamilyFormulaAnalyzer.Analyze("Текст1 = Текст2", FormulaDimensions.Boolean, parameters).Warnings);
+            Assert.NotEmpty(FamilyFormulaAnalyzer.Analyze("Текст1 = \"А\"", FormulaDimensions.Boolean, parameters).Warnings);
+            Assert.NotEmpty(FamilyFormulaAnalyzer.Analyze("Флаг1 = Флаг2", FormulaDimensions.Boolean, parameters).Warnings);
+        }
+
+        [Fact]
+        public void Size_Lookup_Requires_Four_Args_And_Validates_Arguments()
+        {
+            var parameters = Parameters(
+                ("Таблица", FormulaDimensions.Text, false),
+                ("Длина", FormulaDimensions.Length, false));
+
+            // 3 arguments is invalid (missing lookup input)
+            FormulaAnalysis tooFew = FamilyFormulaAnalyzer.Analyze(
+                "size_lookup(Таблица, \"Колонка\", 0 mm)", FormulaDimensions.Length, parameters);
+            Assert.NotEmpty(tooFew.Errors);
+
+            // 4 arguments with Text table param, string column, Length default, Length input -> clean Length
+            FormulaAnalysis valid = FamilyFormulaAnalyzer.Analyze(
+                "size_lookup(Таблица, \"Колонка\", 0 mm, Длина)", FormulaDimensions.Length, parameters);
+            Assert.Empty(valid.Errors);
+            Assert.Empty(valid.Warnings);
+            Assert.Equal(FormulaDimensions.Length, valid.ResultDimension);
+
+            // Typo in lookup input parameter is now caught
+            FormulaAnalysis badInput = FamilyFormulaAnalyzer.Analyze(
+                "size_lookup(Таблица, \"Колонка\", 0 mm, Длинна)", FormulaDimensions.Length, parameters);
+            Assert.Empty(badInput.Errors);
+            Assert.Contains(badInput.Warnings, w => w.Message.Contains("Длинна"));
+
+            // Non-text first argument warns
+            FormulaAnalysis badTable = FamilyFormulaAnalyzer.Analyze(
+                "size_lookup(Длина, \"Колонка\", 0 mm, Длина)", FormulaDimensions.Length, parameters);
+            Assert.Empty(badTable.Errors);
+            Assert.Contains(badTable.Warnings, w => w.Message.Contains("first argument"));
+        }
     }
 }

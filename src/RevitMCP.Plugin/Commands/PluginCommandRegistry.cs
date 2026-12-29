@@ -47,13 +47,13 @@ namespace RevitMCP.Plugin.Commands
             registry.Register(new PluginCommand<InspectSchemaRequest, InspectSchemaResult>(
                 "inspect_schema",
                 isReadOnly: true,
-                (ctx, req) => InspectSchemaHandler.Execute(RequireDocument(ctx), req)));
+                (ctx, req) => new InspectSchemaHandler().Execute(RequireDocument(ctx), req)));
 
             // 2. query_elements
             registry.Register(new PluginCommand<QueryElementsRequest, QueryElementsResult>(
                 "query_elements",
                 isReadOnly: true,
-                (ctx, req) => QueryElementsHandler.Execute(RequireDocument(ctx), req)));
+                (ctx, req) => new QueryElementsHandler().Execute(RequireDocument(ctx), req)));
 
             // 3. manage_parameters
             registry.Register(new PluginCommand<ManageParametersRequest, ManageParametersResult>(
@@ -238,7 +238,7 @@ namespace RevitMCP.Plugin.Commands
             registry.Register(new PluginCommand<InspectFamilyRequest, InspectFamilyResult>(
                 "inspect_family",
                 isReadOnly: true,
-                (ctx, req) => InspectFamilyHandler.Execute(ctx.App, RequireDocument(ctx), req),
+                (ctx, req) => new InspectFamilyHandler().Execute(ctx.App, RequireDocument(ctx), req),
                 res => new PluginCommandOutcome
                 {
                     Success = res.Success,
@@ -249,7 +249,7 @@ namespace RevitMCP.Plugin.Commands
             registry.Register(new PluginCommand<FamilyParametersRequest, FamilyParametersResult>(
                 "family_parameters",
                 isReadOnly: false,
-                (ctx, req) => FamilyParametersHandler.Execute(ctx.App, req, ctx.Doc),
+                (ctx, req) => new FamilyParametersHandler().Execute(ctx.App, req, ctx.Doc),
                 res => new PluginCommandOutcome
                 {
                     Success = res.Success,
@@ -315,7 +315,7 @@ namespace RevitMCP.Plugin.Commands
                         }
                     }
 
-                    return new ManageDocumentsHandler().Execute(ctx.App, req);
+                    return new ManageDocumentsHandler().Execute(ctx.App, req, ctx.Doc);
                 },
                 res => new PluginCommandOutcome
                 {
@@ -323,6 +323,83 @@ namespace RevitMCP.Plugin.Commands
                     ErrorCode = res.ErrorCode,
                     ErrorMessage = res.Success ? null : res.Message,
                     Warnings = res.SuppressedWarnings
+                }));
+
+            // 17. manage_tags
+            registry.Register(new PluginCommand<ManageTagsRequest, ManageTagsResult>(
+                "manage_tags",
+                isReadOnly: false,
+                (ctx, req) => new ManageTagsHandler().Execute(ctx.App, req, ctx.Doc),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    AffectedElementIds = res.CreatedTagIds ?? res.UpdatedTagIds ?? res.DeletedTagIds,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
+            // 18. manage_annotations
+            registry.Register(new PluginCommand<ManageAnnotationsRequest, ManageAnnotationsResult>(
+                "manage_annotations",
+                isReadOnly: false,
+                (ctx, req) => new ManageAnnotationsHandler().Execute(ctx.App, req, ctx.Doc),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    AffectedElementIds = res.CreatedElementIds ?? res.DeletedElementIds,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
+            // 19. manage_sheets
+            registry.Register(new PluginCommand<ManageSheetsRequest, ManageSheetsResult>(
+                "manage_sheets",
+                isReadOnly: false,
+                (ctx, req) => new ManageSheetsHandler().Execute(ctx.App, req, ctx.Doc),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    AffectedElementIds = res.AffectedElementIds,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
+            // 20. manage_family_geometry
+            registry.Register(new PluginCommand<ManageFamilyGeometryRequest, ManageFamilyGeometryResult>(
+                "manage_family_geometry",
+                isReadOnly: false,
+                (ctx, req) => new ManageFamilyGeometryHandler().Execute(ctx.App, req, ctx.Doc),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    AffectedElementIds = res.AffectedElementIds ?? res.CreatedElementIds,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
+            // 21. manage_project_parameters
+            registry.Register(new PluginCommand<ManageProjectParametersRequest, ManageProjectParametersResult>(
+                "manage_project_parameters",
+                isReadOnly: false,
+                (ctx, req) => new ManageProjectParametersHandler().Execute(ctx.App, req, ctx.Doc),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    AffectedElementIds = res.AffectedElementIds,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
+                }));
+
+            // 22. export_model
+            registry.Register(new PluginCommand<ExportModelRequest, ExportModelResult>(
+                "export_model",
+                isReadOnly: true,
+                (ctx, req) => new ExportModelHandler().Execute(ctx.App, req, ctx.Doc),
+                res => new PluginCommandOutcome
+                {
+                    Success = res.Success,
+                    ErrorMessage = res.ErrorMessage,
+                    Warnings = res.Warnings
                 }));
 
             return registry;

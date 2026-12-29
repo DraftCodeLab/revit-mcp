@@ -11,24 +11,6 @@ namespace RevitMCP.Cli.Mcp
 {
     public class McpToolRegistry
     {
-        private static readonly HashSet<string> LocalOnlyTools = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "list_revit_instances",
-            "select_revit_instance",
-            "inspect_model_file",
-            "launch_revit",
-            "describe_tool",
-            "record_lesson",
-            "recall_knowledge",
-            "knowledge_health",
-            "consolidate_knowledge",
-            "revit_api_lookup",
-            "get_job_status",
-            "cancel_job",
-            "query_sql",
-            "stage_sql"
-        };
-
         private readonly Dictionary<string, IMcpTool> _tools = new(StringComparer.OrdinalIgnoreCase);
 
         public void Register(IMcpTool tool)
@@ -57,7 +39,7 @@ namespace RevitMCP.Cli.Mcp
             IEnumerable<IMcpTool> tools = _tools.Values;
             if (profile == McpToolProfile.Code)
             {
-                tools = tools.Where(t => !IsHiddenInCodeProfile(t.Name));
+                tools = tools.Where(t => !t.HiddenInCodeProfile);
             }
 
             return tools
@@ -81,7 +63,7 @@ namespace RevitMCP.Cli.Mcp
             JsonObject schema = JsonSerializer.SerializeToNode(tool.InputSchema) as JsonObject ?? new JsonObject();
 
             // Every Revit-backed tool accepts a per-call processId; local tools do not need it.
-            if (!LocalOnlyTools.Contains(tool.Name))
+            if (tool.RequiresRevitInstance)
             {
                 JsonObject? properties = schema["properties"] as JsonObject;
                 if (properties == null)
@@ -102,7 +84,7 @@ namespace RevitMCP.Cli.Mcp
 
             string description = tool.Description;
             if (includeMultiStepHint &&
-                IsHiddenInCodeProfile(tool.Name) &&
+                tool.HiddenInCodeProfile &&
                 ScriptToolCatalog.TryGet(tool.Name, out ScriptToolDescriptor? descriptor) &&
                 descriptor != null)
             {
@@ -147,6 +129,7 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new ManageDocumentsTool());
             registry.Register(new InspectSchemaTool());
             registry.Register(new ManageParametersTool());
+            registry.Register(new ManageProjectParametersTool());
             registry.Register(new ExportScheduleTool());
 
             // Family tools
@@ -160,14 +143,19 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new StageSqlTool());
             registry.Register(new ApplyChangesTool());
 
-            // Modeling tools
+            // Modeling & Documentation tools
             registry.Register(new TransformElementsTool());
             registry.Register(new CreateElementsTool());
             registry.Register(new ManageDimensionsTool());
+            registry.Register(new ManageTagsTool());
+            registry.Register(new ManageAnnotationsTool());
+            registry.Register(new ManageSheetsTool());
+            registry.Register(new ManageFamilyGeometryTool());
 
             // Analysis, UI & Vision tools
             registry.Register(new ExportViewImageTool());
             registry.Register(new ExportViewDxfTool());
+            registry.Register(new ExportModelTool());
             registry.Register(new CheckIntersectionsTool());
             registry.Register(new ManageSelectionTool());
             registry.Register(new InspectElementGeometryTool());

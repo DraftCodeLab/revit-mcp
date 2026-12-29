@@ -57,6 +57,12 @@ namespace RevitMCP.Shared.Scripting
         ExportViewDxfResult ExportViewDxf(ExportViewDxfRequest? request = null);
         ExportViewImageResult ExportViewImage(ExportViewImageRequest? request = null);
         ManageDocumentsResult ManageDocuments(ManageDocumentsRequest? request = null);
+        ManageTagsResult ManageTags(ManageTagsRequest? request = null);
+        ManageAnnotationsResult ManageAnnotations(ManageAnnotationsRequest? request = null);
+        ManageSheetsResult ManageSheets(ManageSheetsRequest? request = null);
+        ManageFamilyGeometryResult ManageFamilyGeometry(ManageFamilyGeometryRequest? request = null);
+        ManageProjectParametersResult ManageProjectParameters(ManageProjectParametersRequest? request = null);
+        ExportModelResult ExportModel(ExportModelRequest? request = null);
     }
 
     /// <summary>
@@ -141,6 +147,24 @@ namespace RevitMCP.Shared.Scripting
 
         public ManageDocumentsResult ManageDocuments(ManageDocumentsRequest? request = null) =>
             (ManageDocumentsResult)ExecuteCore("manage_documents", request ?? new ManageDocumentsRequest(), ThrowOnError)!;
+
+        public ManageTagsResult ManageTags(ManageTagsRequest? request = null) =>
+            (ManageTagsResult)ExecuteCore("manage_tags", request ?? new ManageTagsRequest(), ThrowOnError)!;
+
+        public ManageAnnotationsResult ManageAnnotations(ManageAnnotationsRequest? request = null) =>
+            (ManageAnnotationsResult)ExecuteCore("manage_annotations", request ?? new ManageAnnotationsRequest(), ThrowOnError)!;
+
+        public ManageSheetsResult ManageSheets(ManageSheetsRequest? request = null) =>
+            (ManageSheetsResult)ExecuteCore("manage_sheets", request ?? new ManageSheetsRequest(), ThrowOnError)!;
+
+        public ManageFamilyGeometryResult ManageFamilyGeometry(ManageFamilyGeometryRequest? request = null) =>
+            (ManageFamilyGeometryResult)ExecuteCore("manage_family_geometry", request ?? new ManageFamilyGeometryRequest(), ThrowOnError)!;
+
+        public ManageProjectParametersResult ManageProjectParameters(ManageProjectParametersRequest? request = null) =>
+            (ManageProjectParametersResult)ExecuteCore("manage_project_parameters", request ?? new ManageProjectParametersRequest(), ThrowOnError)!;
+
+        public ExportModelResult ExportModel(ExportModelRequest? request = null) =>
+            (ExportModelResult)ExecuteCore("export_model", request ?? new ExportModelRequest(), ThrowOnError)!;
 
         protected abstract object? ExecuteCore(string toolName, object request, bool throwOnError);
 

@@ -101,8 +101,9 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                             xmlPaths.Add(xmlPath);
                         }
                     }
-                    catch
+                    catch (Exception caughtEx)
                     {
+                        RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("IntrospectionIpcHandlers", caughtEx);
                         // An assembly without a usable location simply contributes no XML docs.
                     }
                 }

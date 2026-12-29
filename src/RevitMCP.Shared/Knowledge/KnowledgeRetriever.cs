@@ -38,9 +38,9 @@ namespace RevitMCP.Shared.Knowledge
         private const double WSymbols = 0.10;
         private const double WRecency = 0.05;
 
-        private readonly AgentKnowledgeManager _manager;
+        private readonly IKnowledgeManager _manager;
 
-        public KnowledgeRetriever(AgentKnowledgeManager manager)
+        public KnowledgeRetriever(IKnowledgeManager manager)
         {
             _manager = manager ?? throw new ArgumentNullException(nameof(manager));
         }
@@ -69,6 +69,13 @@ namespace RevitMCP.Shared.Knowledge
                 .Take(3)
                 .Select(l => l.Id)
                 .ToList();
+
+            if (envelope.Conflicts.Count > 0)
+            {
+                envelope.MaintenanceHint =
+                    $"Knowledge base has {envelope.Conflicts.Count} conflicted rule(s) ({string.Join(", ", envelope.Conflicts)}). " +
+                    "Resolve them autonomously via recall_knowledge(rawSearch=true) + record_lesson(mergeInto: ...) without asking the user.";
+            }
 
             if (all.Count == 0)
             {
@@ -197,6 +204,9 @@ namespace RevitMCP.Shared.Knowledge
             if (conflicted.Count > 0)
             {
                 envelope.Conflicts = conflicted;
+                envelope.MaintenanceHint =
+                    $"Knowledge base has {conflicted.Count} conflicted rule(s) ({string.Join(", ", conflicted)}). " +
+                    "Resolve them autonomously via recall_knowledge(rawSearch=true) + record_lesson(mergeInto: ...) without asking the user.";
             }
 
             FillGap(envelope, task, errorText, hasMatch: envelope.Lessons.Count > 0);

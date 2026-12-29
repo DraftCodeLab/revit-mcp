@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using RevitMCP.Cli.Diagnostics;
@@ -34,6 +36,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ListRevitInstancesTool : IMcpTool
     {
         public string Name => "list_revit_instances";
+        public bool RequiresRevitInstance => false;
         public string Description => "List all running Revit instances with version, PID, active document, and UI status. Compare revitVersion with the model's savedInVersion from inspect_model_file to pick the instance that opens a file without upgrading it. An instance with isDocumentOpen=false is still usable: create a document with manage_documents action 'new_project'/'new_family' or open one with 'open'.";
         public object InputSchema => new
         {
@@ -44,6 +47,21 @@ namespace RevitMCP.Cli.Mcp.Tools
         public Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
         {
             var sessions = context.Router.GetActiveSessions();
+            bool hasFamilyDoc = sessions.Any(s =>
+                (!string.IsNullOrWhiteSpace(s.ActiveDocumentPath) && s.ActiveDocumentPath!.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(s.ActiveDocumentTitle) && s.ActiveDocumentTitle!.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(s.MainWindowTitle) && s.MainWindowTitle.IndexOf(".rfa", StringComparison.OrdinalIgnoreCase) >= 0));
+
+            if (hasFamilyDoc)
+            {
+                var wrapped = new
+                {
+                    sessions,
+                    hint = "Family document (.rfa) detected. Call describe_tool(group: \"family\") to inspect inspect_family, family_parameters (incl. copy, lookup tables, flex_test), and manage_family_geometry before writing raw C#."
+                };
+                return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(wrapped, context.JsonOptions)));
+            }
+
             string json = JsonSerializer.Serialize(sessions, context.JsonOptions);
             return Task.FromResult(context.FormatMcpTextResult(idValue, json));
         }
@@ -52,6 +70,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class SelectRevitInstanceTool : IMcpTool
     {
         public string Name => "select_revit_instance";
+        public bool RequiresRevitInstance => false;
         public string Description => "Set the sticky default Revit instance for subsequent calls when several instances are running. First call list_revit_instances to discover the PIDs, then select one here. This selection persists across calls; to target a different instance for a single call only, pass processId on that call instead (it overrides this default without changing it).";
         public object InputSchema => new
         {
@@ -83,17 +102,15 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ExecuteCSharpTool : IMcpTool
     {
         public string Name => "execute_csharp";
-        public string Description =>
+        private static readonly string ExecuteDescription =
             "Execute a C# workflow inside Revit. DO NOT use execute_csharp for full-model element/parameter scans or bulk parameter/type/delete edits — " +
             "use sync_db + query_sql (and stage_sql -> apply_changes) instead; unfiltered FilteredElementCollector + el.Parameters loops hang or crash large Revit models. " +
             "For other operations, prefer the built-in 'Tools' facade for all standard model operations " +
-            "(16 Revit model tools ONLY: InspectSchema, QueryElements, ManageParameters, CreateElements, TransformElements, " +
-            "ManageDimensions, VisualOverride, CheckIntersections, InspectElementGeometry, ManageSelection, InspectFamily, " +
-            "FamilyParameters, ExportSchedule, ExportViewDxf, ExportViewImage, ManageDocuments). " +
+            $"({ScriptToolCatalog.All.Count} Revit model tools ONLY: {string.Join(", ", ScriptToolCatalog.All.Select(d => d.FacadeMethodName))}). " +
             "ALWAYS prefer Tools.* (e.g. Tools.Call<QueryElementsResult>(\"query_elements\", new { category = \"Walls\" }) or Tools.QueryElements(...)) " +
             "over writing raw FilteredElementCollector / OverrideGraphicSettings / Parameter.Set code — Tools.* handles unit conversion, " +
             "Revit 2019-2027 differences, and nested transactions automatically. Call describe_tool(names: [...]) if you need parameter names, " +
-            "and use raw Revit API (UIApplication, Document, UIDocument) ONLY as fallback for narrow operations not covered by SQLite Model DB or the 16 Tools. " +
+            $"and use raw Revit API (UIApplication, Document, UIDocument) ONLY as fallback for narrow operations not covered by SQLite Model DB or the {ScriptToolCatalog.All.Count} Tools. " +
             "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, manage_dialogs, " +
             "sync_db, query_sql, stage_sql, apply_changes, recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +
             "are NOT on Tools and must be called as regular MCP tools. " +
@@ -110,6 +127,8 @@ namespace RevitMCP.Cli.Mcp.Tools
             "Every response also carries a 'knowledge' object ('canon' rules that always apply + 'lessons' matching your code/error); " +
             "read it before improvising. When 'knowledgeGap' is true the failure is new to memory — after the fix succeeds, " +
             "call record_lesson to persist it. Use recall_knowledge before a non-trivial task to retrieve relevant rules on demand.";
+
+        public string Description => ExecuteDescription;
         public object InputSchema => new
         {
             type = "object",
@@ -155,6 +174,11 @@ namespace RevitMCP.Cli.Mcp.Tools
                         "group is open - use manage_documents for them. The result reports changes[] (added/modified/deleted elements, capped at 200) and " +
                         "measurements[] (elementCount, formVolume in m3, pathLength in mm, changed family parameter values and formulas). " +
                         "changes[] and measurements[] show whether the script touched anything."
+                },
+                allowRawApi = new
+                {
+                    type = "boolean",
+                    description = "Set true to bypass the one-time TOOL_DISCOVERY_REQUIRED check when you genuinely need raw Revit API instead of built-in Tools.* facades (default false)."
                 }
             },
             required = new[] { "actionSummary" }
@@ -198,10 +222,25 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     resolvedScriptPath = context.ScriptStore.SaveInlineScript(effectiveCode, actionSummary);
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("CoreTools", caughtEx);
                     // Auto-saving to %TEMP% is best-effort and must never block execution.
                 }
+            }
+
+            string? transactionName = arguments?["transactionName"]?.GetValue<string>();
+            string? txConflictError = CheckTransactionNameConflict(transactionName, effectiveCode);
+            if (txConflictError != null)
+            {
+                return context.FormatMcpErrorResult(idValue, txConflictError);
+            }
+
+            bool allowRawApi = arguments?["allowRawApi"]?.GetValue<bool>() ?? false;
+            string? gateError = CheckRawApiDiscoveryGate(context, effectiveCode, allowRawApi);
+            if (gateError != null)
+            {
+                return context.FormatMcpErrorResult(idValue, gateError);
             }
 
             var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
@@ -212,7 +251,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 ScriptPath = resolvedScriptPath,
                 ActionSummary = actionSummary,
                 AgentName = arguments?["agentName"]?.GetValue<string>(),
-                TransactionName = arguments?["transactionName"]?.GetValue<string>(),
+                TransactionName = transactionName,
                 DryRun = arguments?["dryRun"]?.GetValue<bool>() ?? false
             };
 
@@ -229,7 +268,7 @@ namespace RevitMCP.Cli.Mcp.Tools
             if (!result.Success)
             {
                 result.Diagnosis = await FailureDiagnoser
-                    .TryBuildAsync(context, effectiveCode, result, cancellationToken)
+                    .TryBuildAsync(context, result, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -313,19 +352,50 @@ namespace RevitMCP.Cli.Mcp.Tools
                 var injection = retriever.Build(code, result.Success ? null : result.ErrorMessage, null, targetVersion);
 
                 var envelope = injection.Envelope;
-                bool worthSending = envelope.Canon.Count > 0 || envelope.Lessons.Count > 0 || envelope.KnowledgeGap;
+                bool worthSending = envelope.Canon.Count > 0 || envelope.Lessons.Count > 0 || envelope.KnowledgeGap || (envelope.Conflicts?.Count ?? 0) > 0;
                 if (worthSending)
                 {
                     result.Knowledge = envelope;
                 }
 
-                if (injection.InjectedIds.Count > 0)
+                if (result.Success)
                 {
-                    context.KnowledgeManager.RecordOutcome(
-                        injection.InjectedIds,
-                        result.Success,
-                        result.ErrorMessage,
-                        code);
+                    var recoveredIds = context.ConsumePendingRecoveryKnowledge();
+                    if (recoveredIds.Count > 0)
+                    {
+                        context.KnowledgeManager.RecordHelpfulOutcome(recoveredIds);
+                    }
+
+                    if (injection.InjectedIds.Count > 0)
+                    {
+                        var remaining = recoveredIds.Count > 0
+                            ? injection.InjectedIds.Except(recoveredIds, StringComparer.OrdinalIgnoreCase).ToList()
+                            : injection.InjectedIds;
+                        if (remaining.Count > 0)
+                        {
+                            context.KnowledgeManager.RecordOutcome(remaining, true, null, code);
+                        }
+                        context.MarkKnowledgeShown(injection.InjectedIds);
+                    }
+                }
+                else
+                {
+                    if (injection.InjectedIds.Count > 0)
+                    {
+                        var alreadyShown = injection.InjectedIds.Where(context.WasKnowledgeShown).ToList();
+                        var newlyShown = injection.InjectedIds.Where(id => !context.WasKnowledgeShown(id)).ToList();
+
+                        if (alreadyShown.Count > 0)
+                        {
+                            context.KnowledgeManager.RecordOutcome(alreadyShown, false, result.ErrorMessage, code);
+                        }
+                        if (newlyShown.Count > 0)
+                        {
+                            context.KnowledgeManager.RecordShown(newlyShown);
+                            context.TrackPendingRecoveryKnowledge(newlyShown);
+                            context.MarkKnowledgeShown(newlyShown);
+                        }
+                    }
                 }
 
                 if (!result.Success && envelope.KnowledgeGap)
@@ -337,6 +407,126 @@ namespace RevitMCP.Cli.Mcp.Tools
             {
                 // A broken knowledge file must not take down script execution.
             }
+        }
+
+        private static readonly string[] FamilyRawApiPatterns =
+        {
+            "FamilyManager",
+            "FamilyCreate",
+            "FamilySizeTableManager",
+            "NewReferencePlane",
+            "NewExtrusion",
+            "NewSweep",
+            "NewFamilySymbolProfile",
+            "AssociateElementParameterToFamilyParameter"
+        };
+
+        private static readonly string[] DocumentationRawApiPatterns =
+        {
+            "ViewSheet.Create",
+            "Viewport.Create",
+            "View3D.CreateIsometric",
+            "View3D.CreatePerspective",
+            "ViewSection.CreateSection",
+            "ViewSection.CreateCallout",
+            "IndependentTag.Create",
+            "FilledRegion.Create",
+            "TextNote.Create",
+            "RevisionCloud.Create",
+            "SetCategoryHidden",
+            "SetCategoryOverrides",
+            "SetElementOverrides",
+            "NewDimension"
+        };
+
+        private static readonly Regex StripCommentsRegex = new Regex(
+            @"//[^\r\n]*|/\*[\s\S]*?\*/",
+            RegexOptions.Compiled);
+
+        private static readonly Regex NestedTransactionConflictRegex = new Regex(
+            @"\bTools\s*\.|\bnew\s+(?:Autodesk\.Revit\.DB\.)?Transaction(?:Group)?\s*\(|\bWithTransaction(?:Group)?\s*(?:<[^>]+>)?\s*\(",
+            RegexOptions.Compiled);
+
+        /// <summary>
+        /// Rejects execute_csharp calls that pass an enclosing <paramref name="transactionName"/>
+        /// while the script itself invokes <c>Tools.*</c>, <c>WithTransaction</c>/<c>WithTransactionGroup</c>,
+        /// or constructs a manual <c>new Transaction(...)</c>/<c>new TransactionGroup(...)</c>.
+        /// </summary>
+        public static string? CheckTransactionNameConflict(string? transactionName, string code)
+        {
+            if (string.IsNullOrWhiteSpace(transactionName) || string.IsNullOrWhiteSpace(code))
+            {
+                return null;
+            }
+
+            string codeWithoutComments = StripCommentsRegex.Replace(code, " ");
+            Match match = NestedTransactionConflictRegex.Match(codeWithoutComments);
+            if (!match.Success)
+            {
+                return null;
+            }
+
+            string token = match.Value.Trim();
+            return $"TRANSACTION_CONFLICT: Do not pass 'transactionName' to execute_csharp when the script uses '{token}'. " +
+                   "'transactionName' opens an enclosing Revit Transaction automatically, which blocks nested transactions inside Tools.* or manual Transaction/TransactionGroup calls. " +
+                   "Omit 'transactionName' (Tools.* and WithTransaction manage their own transactions; wrap multiple calls in context.WithTransactionGroup(...) if you need one Undo entry).";
+        }
+
+        private static readonly string[] SchemaRawApiPatterns =
+        {
+            "ParameterBindings",
+            "OpenSharedParameterFile",
+            "NewInstanceBinding",
+            "NewTypeBinding"
+        };
+
+        /// <summary>
+        /// One-time discovery gate: if an agent writes raw Revit API covered by a built-in tool folder
+        /// without ever calling describe_tool for that folder (and without Tools.* or allowRawApi=true),
+        /// reject once so the agent discovers the high-level Tools.* facades first.
+        /// </summary>
+        public static string? CheckRawApiDiscoveryGate(McpToolContext context, string code, bool allowRawApi)
+        {
+            if (allowRawApi || string.IsNullOrWhiteSpace(code)) return null;
+            if (code.IndexOf("Tools.", StringComparison.Ordinal) >= 0) return null;
+
+            if (DescribeToolTool.ToolGroups.TryGetValue("family", out string[]? familyTools) &&
+                !context.HasDescribedGroupOrAnyTool("family", familyTools))
+            {
+                string? hit = FamilyRawApiPatterns.FirstOrDefault(p => code.IndexOf(p, StringComparison.Ordinal) >= 0);
+                if (hit != null)
+                {
+                    return $"TOOL_DISCOVERY_REQUIRED: Raw Revit Family API ('{hit}') detected, but you have not inspected the built-in 'family' tool folder yet. " +
+                           "Call describe_tool(group: \"family\") first to inspect inspect_family, family_parameters (incl. copy, lookup tables, flex_test), and manage_family_geometry, " +
+                           "then prefer Tools.* over raw API. Pass allowRawApi: true only if built-in tools genuinely do not cover this step.";
+                }
+            }
+
+            if (DescribeToolTool.ToolGroups.TryGetValue("documentation", out string[]? docTools) &&
+                !context.HasDescribedGroupOrAnyTool("documentation", docTools))
+            {
+                string? hit = DocumentationRawApiPatterns.FirstOrDefault(p => code.IndexOf(p, StringComparison.Ordinal) >= 0);
+                if (hit != null)
+                {
+                    return $"TOOL_DISCOVERY_REQUIRED: Raw Revit Documentation/View API ('{hit}') detected, but you have not inspected the built-in 'documentation' tool folder yet. " +
+                           "Call describe_tool(group: \"documentation\") first to inspect manage_sheets, manage_dimensions, manage_tags, manage_annotations, and visual_override, " +
+                           "then prefer Tools.* over raw API. Pass allowRawApi: true only if built-in tools genuinely do not cover this step.";
+                }
+            }
+
+            if (DescribeToolTool.ToolGroups.TryGetValue("schema", out string[]? schemaTools) &&
+                !context.HasDescribedGroupOrAnyTool("schema", schemaTools))
+            {
+                string? hit = SchemaRawApiPatterns.FirstOrDefault(p => code.IndexOf(p, StringComparison.Ordinal) >= 0);
+                if (hit != null)
+                {
+                    return $"TOOL_DISCOVERY_REQUIRED: Raw Revit Project Parameter API ('{hit}') detected, but you have not inspected the built-in 'schema' tool folder yet. " +
+                           "Call describe_tool(group: \"schema\") first to inspect manage_project_parameters (inspect_bindings, inspect_shared_file, bind, update_binding, remove_binding), " +
+                           "then prefer Tools.* over raw API. Pass allowRawApi: true only if built-in tools genuinely do not cover this step.";
+                }
+            }
+
+            return null;
         }
     }
 }

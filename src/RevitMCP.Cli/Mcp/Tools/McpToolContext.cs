@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -7,6 +10,7 @@ using RevitMCP.Cli.Routing;
 using RevitMCP.Cli.Scripting;
 using RevitMCP.Shared.Knowledge;
 using RevitMCP.Shared.Protocol;
+using RevitMCP.Shared.Utils;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
@@ -14,20 +18,24 @@ namespace RevitMCP.Cli.Mcp.Tools
     {
         private readonly AsyncLocal<Func<double, string?, CancellationToken, Task>?> _progressReporter = new();
         private readonly AsyncLocal<string?> _currentToolName = new();
+        private readonly ConcurrentDictionary<string, byte> _describedTools = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, byte> _describedGroups = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, byte> _shownKnowledgeIds = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, byte> _pendingRecoveryKnowledgeIds = new(StringComparer.OrdinalIgnoreCase);
 
-        public RevitSessionRouter Router { get; }
-        public AgentKnowledgeManager KnowledgeManager { get; }
+        public IRevitSessionRouter Router { get; }
+        public IKnowledgeManager KnowledgeManager { get; }
         public JsonSerializerOptions JsonOptions { get; }
         public ScriptScratchStore ScriptStore { get; }
-        public ModelDbStore ModelDbStore { get; }
+        public IModelDbStore ModelDbStore { get; }
         public McpOutputGuard OutputGuard { get; }
 
         public McpToolContext(
-            RevitSessionRouter router,
-            AgentKnowledgeManager knowledgeManager,
+            IRevitSessionRouter router,
+            IKnowledgeManager knowledgeManager,
             JsonSerializerOptions jsonOptions,
             ScriptScratchStore? scriptStore = null,
-            ModelDbStore? modelDbStore = null,
+            IModelDbStore? modelDbStore = null,
             McpOutputGuard? outputGuard = null)
         {
             Router = router;
@@ -38,12 +46,62 @@ namespace RevitMCP.Cli.Mcp.Tools
             OutputGuard = outputGuard ?? new McpOutputGuard();
         }
 
-        public IDisposable PushToolName(string? toolName)
+        public void MarkToolDescribed(string toolName)
         {
-            string? previous = _currentToolName.Value;
-            _currentToolName.Value = toolName;
-            return new ToolNameScope(this, previous);
+            if (!string.IsNullOrWhiteSpace(toolName))
+            {
+                _describedTools[toolName.Trim()] = 1;
+            }
         }
+
+        public void MarkGroupDescribed(string groupName)
+        {
+            if (!string.IsNullOrWhiteSpace(groupName))
+            {
+                _describedGroups[groupName.Trim()] = 1;
+            }
+        }
+
+        public bool HasDescribedGroupOrAnyTool(string groupName, IEnumerable<string> toolsInGroup)
+        {
+            if (_describedGroups.ContainsKey(groupName)) return true;
+            return toolsInGroup.Any(t => _describedTools.ContainsKey(t));
+        }
+
+        public void MarkKnowledgeShown(IEnumerable<string> ids)
+        {
+            foreach (string id in ids)
+            {
+                if (!string.IsNullOrWhiteSpace(id)) _shownKnowledgeIds[id.Trim()] = 1;
+            }
+        }
+
+        public bool WasKnowledgeShown(string id)
+            => !string.IsNullOrWhiteSpace(id) && _shownKnowledgeIds.ContainsKey(id.Trim());
+
+        public void TrackPendingRecoveryKnowledge(IEnumerable<string> ids)
+        {
+            foreach (string id in ids)
+            {
+                if (!string.IsNullOrWhiteSpace(id)) _pendingRecoveryKnowledgeIds[id.Trim()] = 1;
+            }
+        }
+
+        public List<string> ConsumePendingRecoveryKnowledge()
+        {
+            var consumed = new List<string>();
+            foreach (string key in _pendingRecoveryKnowledgeIds.Keys.ToList())
+            {
+                if (_pendingRecoveryKnowledgeIds.TryRemove(key, out _))
+                {
+                    consumed.Add(key);
+                }
+            }
+            return consumed;
+        }
+
+        public IDisposable PushToolName(string? toolName)
+            => new AsyncLocalScope<string?>(_currentToolName, toolName);
 
         public string GuardTextOutput(string text, string? toolName = null)
         {
@@ -51,11 +109,7 @@ namespace RevitMCP.Cli.Mcp.Tools
         }
 
         public IDisposable PushProgressReporter(Func<double, string?, CancellationToken, Task>? reporter)
-        {
-            var previous = _progressReporter.Value;
-            _progressReporter.Value = reporter;
-            return new ProgressReporterScope(this, previous);
-        }
+            => new AsyncLocalScope<Func<double, string?, CancellationToken, Task>?>(_progressReporter, reporter);
 
         public Task ReportProgressAsync(double progress, string? message = null, CancellationToken cancellationToken = default)
         {
@@ -65,9 +119,9 @@ namespace RevitMCP.Cli.Mcp.Tools
                 : Task.CompletedTask;
         }
 
-        public JsonRpcResponse FormatMcpTextResult(object? idValue, string text, bool isError = false)
+        public JsonRpcResponse FormatMcpTextResult(object? idValue, string text, bool isError = false, bool bypassOutputGuard = false)
         {
-            string guardedText = GuardTextOutput(text);
+            string guardedText = bypassOutputGuard ? text : GuardTextOutput(text);
             return JsonRpcResponse.Success(idValue, new
             {
                 content = new[]
@@ -85,46 +139,6 @@ namespace RevitMCP.Cli.Mcp.Tools
         public JsonRpcResponse FormatMcpErrorResult(object? idValue, string errorMessage)
         {
             return FormatMcpTextResult(idValue, errorMessage, isError: true);
-        }
-
-        private sealed class ProgressReporterScope : IDisposable
-        {
-            private readonly McpToolContext _context;
-            private readonly Func<double, string?, CancellationToken, Task>? _previous;
-            private bool _disposed;
-
-            public ProgressReporterScope(McpToolContext context, Func<double, string?, CancellationToken, Task>? previous)
-            {
-                _context = context;
-                _previous = previous;
-            }
-
-            public void Dispose()
-            {
-                if (_disposed) return;
-                _disposed = true;
-                _context._progressReporter.Value = _previous;
-            }
-        }
-
-        private sealed class ToolNameScope : IDisposable
-        {
-            private readonly McpToolContext _context;
-            private readonly string? _previous;
-            private bool _disposed;
-
-            public ToolNameScope(McpToolContext context, string? previous)
-            {
-                _context = context;
-                _previous = previous;
-            }
-
-            public void Dispose()
-            {
-                if (_disposed) return;
-                _disposed = true;
-                _context._currentToolName.Value = _previous;
-            }
         }
     }
 }

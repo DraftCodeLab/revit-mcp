@@ -95,14 +95,16 @@ namespace RevitMCP.Shared.ModelFiles
                                 return true;
                             }
                         }
-                        catch
+                        catch (Exception caughtEx)
                         {
+                            RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitInstallations", caughtEx);
                             // Unreadable manifest - keep looking.
                         }
                     }
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitInstallations", caughtEx);
                     // Inaccessible folder - keep looking.
                 }
             }
@@ -172,8 +174,9 @@ namespace RevitMCP.Shared.ModelFiles
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitInstallations", caughtEx);
                 // A missing or locked Program Files folder is not fatal - registry may still answer.
             }
         }
@@ -232,8 +235,9 @@ namespace RevitMCP.Shared.ModelFiles
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitInstallations", caughtEx);
                 // Registry access can fail on non-Windows or locked-down machines; directory scan already ran.
             }
         }

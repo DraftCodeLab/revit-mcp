@@ -193,8 +193,9 @@ namespace RevitMCP.Cli.Mcp
                                 f.Extension.Equals(".txt", StringComparison.OrdinalIgnoreCase))
                     .ToList();
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("McpOutputGuard", caughtEx);
                 return 0;
             }
 
@@ -285,8 +286,9 @@ namespace RevitMCP.Cli.Mcp
                 file.Delete();
                 return true;
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("McpOutputGuard", caughtEx);
                 return false;
             }
         }

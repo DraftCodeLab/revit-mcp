@@ -66,7 +66,7 @@ namespace RevitMCP.Plugin.Core
                 Document? doc = e.GetDocument();
                 if (doc == null || doc.IsFamilyDocument) return;
 
-                string docKey = SyncDbHandler.ResolveDocKey(doc);
+                string docKey = DocumentKeyResolver.Resolve(doc);
                 if (string.IsNullOrEmpty(docKey)) return;
 
                 ICollection<ElementId> added = e.GetAddedElementIds();
@@ -136,8 +136,9 @@ namespace RevitMCP.Plugin.Core
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("DocumentChangeTracker", caughtEx);
                 // Never throw out of a Revit DocumentChanged event handler.
             }
         }
@@ -149,7 +150,7 @@ namespace RevitMCP.Plugin.Core
                 Document? doc = e?.Document;
                 if (doc == null || doc.IsFamilyDocument) return;
 
-                string docKey = SyncDbHandler.ResolveDocKey(doc);
+                string docKey = DocumentKeyResolver.Resolve(doc);
                 if (string.IsNullOrEmpty(docKey)) return;
 
                 lock (SyncRoot)
@@ -167,8 +168,9 @@ namespace RevitMCP.Plugin.Core
                     state.DeletedIds.Clear();
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("DocumentChangeTracker", caughtEx);
                 // Non-fatal
             }
         }
@@ -180,7 +182,7 @@ namespace RevitMCP.Plugin.Core
                 Document? doc = e?.Document;
                 if (doc == null || doc.IsFamilyDocument) return;
 
-                string docKey = SyncDbHandler.ResolveDocKey(doc);
+                string docKey = DocumentKeyResolver.Resolve(doc);
                 if (string.IsNullOrEmpty(docKey)) return;
 
                 DocumentVersion dv = Document.GetDocumentVersion(doc);
@@ -202,8 +204,9 @@ namespace RevitMCP.Plugin.Core
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("DocumentChangeTracker", caughtEx);
                 // Non-fatal
             }
         }
@@ -216,7 +219,7 @@ namespace RevitMCP.Plugin.Core
                 Document? doc = e?.Document;
                 if (doc == null || doc.IsFamilyDocument) return;
 
-                string docKey = SyncDbHandler.ResolveDocKey(doc);
+                string docKey = DocumentKeyResolver.Resolve(doc);
                 if (string.IsNullOrEmpty(docKey)) return;
 
                 string? currentVerGuid = null;
@@ -228,7 +231,7 @@ namespace RevitMCP.Plugin.Core
                         currentVerGuid = dv.VersionGUID.ToString("D");
                     }
                 }
-                catch { }
+                catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("DocumentChangeTracker", caughtEx); }
 
                 lock (SyncRoot)
                 {
@@ -254,8 +257,9 @@ namespace RevitMCP.Plugin.Core
                     state.DeletedIds.Clear();
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("DocumentChangeTracker", caughtEx);
                 // Non-fatal
             }
         }
