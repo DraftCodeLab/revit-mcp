@@ -9,6 +9,7 @@ namespace RevitMCP.Tests
 {
     public class KnowledgeManagerTests : IDisposable
     {
+        private static readonly System.Text.Json.JsonSerializerOptions CaseInsensitiveOptions = new() { PropertyNameCaseInsensitive = true };
         private readonly string _tempDir;
         private readonly AgentKnowledgeManager _manager;
 
@@ -377,12 +378,93 @@ namespace RevitMCP.Tests
 
             var request = System.Text.Json.JsonSerializer.Deserialize<RecordLessonRequest>(
                 json,
-                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                CaseInsensitiveOptions);
 
             Assert.NotNull(request);
             Assert.Single(request!.Symptoms!);
             Assert.Equal("The input curve is not bound.", request.Symptoms![0]);
             Assert.Single(request.AppliesWhen!);
+        }
+
+        [Fact]
+        public void Consolidate_DoesNotFlagConflictForGenericScopeTags()
+        {
+            var a = _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "Face.MaterialElementId property name",
+                Category = "Geometry",
+                Content = "Read material via Face.MaterialElementId, not MaterialId.",
+                AppliesWhen = new List<string> { "Revit 2025", "Revit API" },
+                Symptoms = new List<string> { "CS1061" },
+                Rule = "Use Face.MaterialElementId to read face material."
+            });
+            var b = _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "BindingMap shared parameter InternalDefinition",
+                Category = "Parameters",
+                Content = "Shared parameter keys in BindingMap appear as InternalDefinition in Revit 2025.",
+                AppliesWhen = new List<string> { "Revit 2025", "Revit API" },
+                Rule = "Inspect SharedParameterElement.GuidValue instead of casting BindingMap key."
+            });
+
+            Assert.Equal("created", a.Status);
+            Assert.Equal("created", b.Status);
+
+            var plan = _manager.Consolidate(dryRun: false);
+            Assert.Equal(0, plan.Conflicted);
+            Assert.NotEqual(KnowledgeStatus.Conflicted, _manager.FindById(a.Entry!.Id)!.Status);
+            Assert.NotEqual(KnowledgeStatus.Conflicted, _manager.FindById(b.Entry!.Id)!.Status);
+        }
+
+        [Fact]
+        public void RecordShownAndHelpfulOutcome_TracksRecoveryWithoutFalseFailures()
+        {
+            var req = Lesson("Bound curve rule", "Call MakeBound before reading Curve.", "Annotations", "reading dimension curves");
+            req.Symptoms = new List<string> { "The input curve is not bound." };
+            req.Rule = "Call MakeBound before reading Dimension.Curve.";
+            string id = _manager.RecordLesson(req).Entry!.Id;
+
+            _manager.RecordShown(new[] { id });
+            var afterShown = _manager.FindById(id)!;
+            Assert.Equal(1, afterShown.Hits);
+            Assert.Equal(0, afterShown.Failures);
+            Assert.Equal(0, afterShown.Successes);
+
+            for (int i = 0; i < 3; i++)
+            {
+                _manager.RecordHelpfulOutcome(new[] { id });
+            }
+
+            var plan = _manager.TryAutoMaintainIfDue(force: true);
+            Assert.NotNull(plan);
+            Assert.Equal(1, plan!.Promoted);
+            Assert.Equal(KnowledgeStatus.Canonical, _manager.FindById(id)!.Status);
+        }
+
+        [Fact]
+        public void TryAutoMaintainIfDue_ThrottlesByIntervalAndRunsWhenDueOrForced()
+        {
+            var t0 = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+            var req = Lesson("Throttle test rule", "Some rule body.", "General", "testing auto maintenance");
+            req.Rule = "Always check null before reading Element.Name.";
+            string id = _manager.RecordLesson(req).Entry!.Id;
+
+            var first = _manager.TryAutoMaintainIfDue(force: false, now: t0);
+            Assert.NotNull(first);
+
+            // Within 24h interval -> skipped (returns null)
+            var skipped = _manager.TryAutoMaintainIfDue(force: false, now: t0.AddHours(6));
+            Assert.Null(skipped);
+
+            // Forced run succeeds even within interval
+            for (int i = 0; i < 3; i++) _manager.RecordHelpfulOutcome(new[] { id });
+            var forced = _manager.TryAutoMaintainIfDue(force: true, now: t0.AddHours(6));
+            Assert.NotNull(forced);
+            Assert.Equal(1, forced!.Promoted);
+
+            // After 24h interval -> runs automatically
+            var nextDay = _manager.TryAutoMaintainIfDue(force: false, now: t0.AddHours(31));
+            Assert.NotNull(nextDay);
         }
     }
 
@@ -476,6 +558,7 @@ namespace RevitMCP.Tests
             var injection = new KnowledgeRetriever(_manager).Build("placing dimension offsets");
             Assert.Empty(injection.Envelope.Lessons);
             Assert.Contains(first.Entry!.Id, injection.Envelope.Conflicts!);
+            Assert.False(string.IsNullOrWhiteSpace(injection.Envelope.MaintenanceHint));
         }
 
         [Fact]

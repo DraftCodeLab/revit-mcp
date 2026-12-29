@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using RevitMCP.Shared.Updates;
 
 namespace RevitMCP.App.Updates
@@ -50,7 +51,7 @@ namespace RevitMCP.App.Updates
             }
             finally
             {
-                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateTaskRegistrar", caughtEx); }
             }
         }
 
@@ -82,7 +83,7 @@ namespace RevitMCP.App.Updates
                     return System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
                 }
             }
-            catch { }
+            catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateTaskRegistrar", caughtEx); }
             return null;
         }
 
@@ -102,9 +103,18 @@ namespace RevitMCP.App.Updates
 
                 using var process = Process.Start(psi);
                 if (process == null) return false;
-                string stdout = process.StandardOutput.ReadToEnd();
-                string stderr = process.StandardError.ReadToEnd();
-                process.WaitForExit(30000);
+                Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+                Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+                bool exited = process.WaitForExit(30000);
+                if (!exited)
+                {
+                    try { process.Kill(); } catch (Exception killEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateTaskRegistrar", killEx); }
+                    UpdateLog.Write(rootDirectory, $"schtasks {arguments} timed out after 30s.");
+                    return false;
+                }
+
+                string stdout = stdoutTask.GetAwaiter().GetResult();
+                string stderr = stderrTask.GetAwaiter().GetResult();
                 if (process.ExitCode != 0)
                 {
                     UpdateLog.Write(rootDirectory, $"schtasks {arguments} exited {process.ExitCode}: {stdout} {stderr}".Trim());

@@ -8,11 +8,11 @@ using RevitMCP.Shared.Protocol;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
-    public class InspectSchemaTool : IMcpTool
+    public class InspectSchemaTool : RevitProxyToolBase<InspectSchemaRequest, InspectSchemaResult>
     {
-        public string Name => "inspect_schema";
-        public string Description => "Inspect project categories, family types, and parameter definitions without modifying the model.";
-        public object InputSchema => new
+        public override string Name => "inspect_schema";
+        public override string Description => "Inspect project categories, family types, and parameter definitions without modifying the model.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -50,22 +50,13 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<InspectSchemaRequest>(json, context.JsonOptions) ?? new InspectSchemaRequest();
-            var result = await client.InspectSchemaAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 
-    public class QueryElementsTool : IMcpTool
+    public class QueryElementsTool : RevitProxyToolBase<QueryElementsRequest, QueryElementsResult>
     {
-        public string Name => "query_elements";
-        public string Description => "Query elements in active Revit document with category, level, spatial bounding box (mm), and parameter filters with pagination.";
-        public object InputSchema => new
+        public override string Name => "query_elements";
+        public override string Description => "Query elements in active Revit document with category, level, spatial bounding box (mm), and parameter filters with pagination.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -166,14 +157,5 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<QueryElementsRequest>(json, context.JsonOptions) ?? new QueryElementsRequest();
-            var result = await client.QueryElementsAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 }

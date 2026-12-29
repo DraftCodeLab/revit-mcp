@@ -23,6 +23,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <EmbeddedResource Include="Locales\*.json" />
         <AvaloniaResource Include="..\..\design\icons\RevitMCP.ico" Link="Assets\RevitMCP.ico" />
         <AvaloniaResource Include="..\RevitMCP.Plugin\Resources\icon32.png" Link="Assets\icon32.png" />
         <AvaloniaResource Include="..\..\docs\whats-new\en.md" Link="Assets\whats-new-en.md" />

@@ -39,8 +39,9 @@ namespace RevitMCP.App.Updates
                     CreateNoWindow = true
                 });
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("UpdateNotifier", caughtEx);
                 // Notifications are best-effort and must never fail update checks.
             }
         }

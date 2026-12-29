@@ -47,13 +47,13 @@ namespace RevitMCP.Plugin.Commands
             registry.Register(new PluginCommand<InspectSchemaRequest, InspectSchemaResult>(
                 "inspect_schema",
                 isReadOnly: true,
-                (ctx, req) => InspectSchemaHandler.Execute(RequireDocument(ctx), req)));
+                (ctx, req) => new InspectSchemaHandler().Execute(RequireDocument(ctx), req)));
 
             // 2. query_elements
             registry.Register(new PluginCommand<QueryElementsRequest, QueryElementsResult>(
                 "query_elements",
                 isReadOnly: true,
-                (ctx, req) => QueryElementsHandler.Execute(RequireDocument(ctx), req)));
+                (ctx, req) => new QueryElementsHandler().Execute(RequireDocument(ctx), req)));
 
             // 3. manage_parameters
             registry.Register(new PluginCommand<ManageParametersRequest, ManageParametersResult>(
@@ -238,7 +238,7 @@ namespace RevitMCP.Plugin.Commands
             registry.Register(new PluginCommand<InspectFamilyRequest, InspectFamilyResult>(
                 "inspect_family",
                 isReadOnly: true,
-                (ctx, req) => InspectFamilyHandler.Execute(ctx.App, RequireDocument(ctx), req),
+                (ctx, req) => new InspectFamilyHandler().Execute(ctx.App, RequireDocument(ctx), req),
                 res => new PluginCommandOutcome
                 {
                     Success = res.Success,
@@ -249,7 +249,7 @@ namespace RevitMCP.Plugin.Commands
             registry.Register(new PluginCommand<FamilyParametersRequest, FamilyParametersResult>(
                 "family_parameters",
                 isReadOnly: false,
-                (ctx, req) => FamilyParametersHandler.Execute(ctx.App, req, ctx.Doc),
+                (ctx, req) => new FamilyParametersHandler().Execute(ctx.App, req, ctx.Doc),
                 res => new PluginCommandOutcome
                 {
                     Success = res.Success,
@@ -315,7 +315,7 @@ namespace RevitMCP.Plugin.Commands
                         }
                     }
 
-                    return new ManageDocumentsHandler().Execute(ctx.App, req);
+                    return new ManageDocumentsHandler().Execute(ctx.App, req, ctx.Doc);
                 },
                 res => new PluginCommandOutcome
                 {
@@ -381,7 +381,7 @@ namespace RevitMCP.Plugin.Commands
             registry.Register(new PluginCommand<ManageProjectParametersRequest, ManageProjectParametersResult>(
                 "manage_project_parameters",
                 isReadOnly: false,
-                (ctx, req) => ManageProjectParametersHandler.Execute(ctx.App, req),
+                (ctx, req) => new ManageProjectParametersHandler().Execute(ctx.App, req, ctx.Doc),
                 res => new PluginCommandOutcome
                 {
                     Success = res.Success,
@@ -394,7 +394,7 @@ namespace RevitMCP.Plugin.Commands
             registry.Register(new PluginCommand<ExportModelRequest, ExportModelResult>(
                 "export_model",
                 isReadOnly: true,
-                (ctx, req) => ExportModelHandler.Execute(ctx.App, req),
+                (ctx, req) => new ExportModelHandler().Execute(ctx.App, req, ctx.Doc),
                 res => new PluginCommandOutcome
                 {
                     Success = res.Success,

@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\RevitMCP.Shared\RevitMCP.Shared.csproj" />
+    <ProjectReference Include="..\..\src\RevitMCP.Scripting\RevitMCP.Scripting.csproj" />
     <ProjectReference Include="..\..\src\RevitMCP.Cli\RevitMCP.Cli.csproj" />
+    <ProjectReference Include="..\..\src\RevitMCP.App\RevitMCP.App.csproj" />
   </ItemGroup>
 </Project>

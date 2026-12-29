@@ -115,8 +115,9 @@ namespace RevitMCP.Shared.ModelFiles
                     return Path.GetFullPath(expanded);
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitIniPaths", caughtEx);
                 // Best-effort: fall back to MyDocuments when Revit.ini is unreadable.
             }
 

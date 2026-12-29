@@ -13,6 +13,7 @@ using Autodesk.Revit.UI.Events;
 using RevitMCP.Plugin.Commands;
 using RevitMCP.Plugin.Core;
 using RevitMCP.Plugin.Ipc;
+using RevitMCP.Plugin.Utils;
 using RevitMCP.Shared;
 using RevitMCP.Shared.AppControl;
 using RevitMCP.Shared.Ipc;
@@ -21,7 +22,7 @@ using RevitMCP.Shared.Updates;
 
 namespace RevitMCP.Plugin
 {
-    public class RevitMcpApp : IExternalApplication
+    public class RevitMcpApp : IExternalApplication, IDisposable
     {
         static RevitMcpApp()
         {
@@ -45,8 +46,9 @@ namespace RevitMCP.Plugin
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpApp", caughtEx);
                 // Fallback to default resolver
             }
             return null;
@@ -87,6 +89,7 @@ namespace RevitMCP.Plugin
         private static readonly TimeSpan FreshStateAge = TimeSpan.FromSeconds(1);
         private static readonly TimeSpan IdlingWakeWait = TimeSpan.FromMilliseconds(500);
         private readonly ManualResetEventSlim _idlingSignal = new ManualResetEventSlim(false);
+        private bool _disposed;
         private int _uiThreadId;
 
         [DllImport("user32.dll")]
@@ -124,7 +127,7 @@ namespace RevitMCP.Plugin
 
                 using var currentProcess = Process.GetCurrentProcess();
                 _processId = currentProcess.Id;
-                _uiThreadId = Thread.CurrentThread.ManagedThreadId;
+                _uiThreadId = Environment.CurrentManagedThreadId;
                 _startTimeUtc = currentProcess.StartTime.ToUniversalTime();
                 _revitVersion = application.ControlledApplication.VersionNumber;
                 _pipeName = NamedPipeUtils.GetPipeName(_revitVersion, _processId);
@@ -219,12 +222,24 @@ namespace RevitMCP.Plugin
                     _uiApp.Idling -= OnIdling;
                 }
 
+                Dispose();
                 return Result.Succeeded;
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpApp", caughtEx);
                 return Result.Failed;
             }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _pipeServer?.Dispose();
+            _pipeServer = null;
+            _idlingSignal.Dispose();
+            GC.SuppressFinalize(this);
         }
 
         private void CreateRibbon(UIControlledApplication application, string uiLanguage)
@@ -232,74 +247,12 @@ namespace RevitMCP.Plugin
             string tabName = "DraftCode";
             try
             {
-                application.CreateRibbonTab(tabName);
+                RevitMCP.Plugin.UI.RibbonBuilder.BuildRibbon(application, tabName, uiLanguage);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpApp", caughtEx);
                 // Tab may already exist
-            }
-
-            var panel = application.CreateRibbonPanel(tabName, "Revit MCP");
-            string assemblyPath = Assembly.GetExecutingAssembly().Location;
-
-            var openAppButton = new PushButtonData(
-                "OpenRevitMcpApp",
-                "Revit\nMCP",
-                assemblyPath,
-                typeof(OpenRevitMcpAppCommand).FullName)
-            {
-                ToolTip = string.Equals(uiLanguage, "ru", StringComparison.OrdinalIgnoreCase)
-                    ? "Открыть DraftCode Revit MCP (активность, AI-клиенты, обновления)"
-                    : "Open DraftCode Revit MCP (activity, AI clients, updates)",
-                LargeImage = LoadRibbonImage("icon32.png"),
-                Image = LoadRibbonImage("icon16.png")
-            };
-
-            panel.AddItem(openAppButton);
-        }
-
-        private static System.Windows.Media.ImageSource? LoadRibbonImage(string fileName)
-        {
-            try
-            {
-                // 1. Try Pack URI from WPF assembly resources
-                string uriStr = $"pack://application:,,,/RevitMCP.Plugin;component/Resources/{fileName}";
-                var uri = new Uri(uriStr, UriKind.Absolute);
-                var bmp = new System.Windows.Media.Imaging.BitmapImage();
-                bmp.BeginInit();
-                bmp.UriSource = uri;
-                bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                bmp.EndInit();
-                bmp.Freeze();
-                return bmp;
-            }
-            catch
-            {
-                // 2. Fallback to direct file on disk next to assembly
-                try
-                {
-                    string asmDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty;
-                    string filePath = Path.Combine(asmDir, "Resources", fileName);
-                    if (!File.Exists(filePath))
-                    {
-                        filePath = Path.Combine(asmDir, fileName);
-                    }
-                    if (File.Exists(filePath))
-                    {
-                        var bmp = new System.Windows.Media.Imaging.BitmapImage();
-                        bmp.BeginInit();
-                        bmp.UriSource = new Uri(filePath, UriKind.Absolute);
-                        bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                        bmp.EndInit();
-                        bmp.Freeze();
-                        return bmp;
-                    }
-                }
-                catch
-                {
-                    // Ignore fallback failure
-                }
-                return null;
             }
         }
 
@@ -335,12 +288,16 @@ namespace RevitMCP.Plugin
 
         private void OnDocumentClosed(object? sender, DocumentClosedEventArgs e)
         {
-            string? closedKey = _activeDocKey;
-            _activeDocTitle = null;
-            _activeDocPath = null;
-            _activeDocKey = null;
-            _isDocOpen = false;
-            _editMode = null;
+            string? closedKey;
+            lock (_stateLock)
+            {
+                closedKey = _activeDocKey;
+                _activeDocTitle = null;
+                _activeDocPath = null;
+                _activeDocKey = null;
+                _isDocOpen = false;
+                _editMode = null;
+            }
             RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
             UpdateSessionRegistry();
 
@@ -414,7 +371,13 @@ namespace RevitMCP.Plugin
                     }
                 }
 
-                if (doc != null && _activeDocTitle != doc.Title)
+                string? currentDocTitle;
+                lock (_stateLock)
+                {
+                    currentDocTitle = _activeDocTitle;
+                }
+
+                if (doc != null && currentDocTitle != doc.Title)
                 {
                     UpdateDocState(doc);
                 }
@@ -430,10 +393,16 @@ namespace RevitMCP.Plugin
 
         private void UpdateDocState(Document doc)
         {
-            _activeDocTitle = doc.Title;
-            _activeDocPath = doc.IsModelInCloud ? doc.GetCloudModelPath()?.GetModelGUID().ToString() : doc.PathName;
-            _activeDocKey = SyncDbHandler.ResolveDocKey(doc);
-            _isDocOpen = true;
+            string title = doc.Title;
+            string? path = doc.IsModelInCloud ? doc.GetCloudModelPath()?.GetModelGUID().ToString() : doc.PathName;
+            string key = DocumentKeyResolver.Resolve(doc);
+            lock (_stateLock)
+            {
+                _activeDocTitle = title;
+                _activeDocPath = path;
+                _activeDocKey = key;
+                _isDocOpen = true;
+            }
             RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
             UpdateSessionRegistry();
         }
@@ -457,8 +426,9 @@ namespace RevitMCP.Plugin
                     return (bool)(IsInEditModeMethod.Invoke(doc, null) ?? false);
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpApp", caughtEx);
                 // Fall back to the modifiable flag.
             }
 
@@ -484,8 +454,9 @@ namespace RevitMCP.Plugin
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpApp", caughtEx);
                 // Fall through to the generic name.
             }
 
@@ -499,8 +470,9 @@ namespace RevitMCP.Plugin
                 var session = GetCurrentSessionInfo();
                 SessionRegistry.RegisterSession(session);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpApp", caughtEx);
                 // Ignore transient write errors
             }
         }
@@ -547,8 +519,9 @@ namespace RevitMCP.Plugin
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpApp", caughtEx);
                 // Best-effort UI cache refresh; never fail Revit callbacks.
             }
         }
@@ -582,7 +555,7 @@ namespace RevitMCP.Plugin
                 last = _lastIdlingUtc;
                 bool stale = last.HasValue && DateTime.UtcNow - last.Value >= FreshStateAge;
                 if (stale && hWnd != IntPtr.Zero
-                    && Thread.CurrentThread.ManagedThreadId != _uiThreadId
+                    && Environment.CurrentManagedThreadId != _uiThreadId
                     && _taskDispatcher?.IsExecuting != true)
                 {
                     _idlingSignal.Reset();
@@ -621,6 +594,11 @@ namespace RevitMCP.Plugin
             bool isAppInit;
             string? editMode;
 
+            bool isDocOpen;
+            string? activeDocPath;
+            string? activeDocTitle;
+            string? activeDocKey;
+
             lock (_stateLock)
             {
                 mainWindowHandle = _mainWindowHandle;
@@ -631,6 +609,10 @@ namespace RevitMCP.Plugin
                 hasSeenIdling = _hasSeenIdling;
                 isAppInit = _isApplicationInitialized;
                 editMode = _editMode;
+                activeDocPath = _activeDocPath;
+                activeDocTitle = _activeDocTitle;
+                activeDocKey = _activeDocKey;
+                isDocOpen = _isDocOpen;
             }
 
             if (_taskDispatcher?.IsExecuting == true)
@@ -671,10 +653,10 @@ namespace RevitMCP.Plugin
                 PipeName = _pipeName,
                 MainWindowHandle = mainWindowHandle.ToInt64(),
                 MainWindowTitle = mainWindowTitle,
-                ActiveDocumentPath = _activeDocPath,
-                ActiveDocumentTitle = _activeDocTitle,
-                ActiveDocumentKey = _activeDocKey,
-                IsDocumentOpen = _isDocOpen,
+                ActiveDocumentPath = activeDocPath,
+                ActiveDocumentTitle = activeDocTitle,
+                ActiveDocumentKey = activeDocKey,
+                IsDocumentOpen = isDocOpen,
                 UiState = uiState,
                 BusyReason = busyReason,
                 LastIdlingUtc = lastIdlingUtc,
@@ -682,51 +664,6 @@ namespace RevitMCP.Plugin
                 StartTimeUtc = _startTimeUtc,
                 LastHeartbeatUtc = DateTime.UtcNow
             };
-        }
-    }
-
-    [Autodesk.Revit.Attributes.Transaction(Autodesk.Revit.Attributes.TransactionMode.Manual)]
-    public class OpenRevitMcpAppCommand : IExternalCommand
-    {
-        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
-        {
-            try
-            {
-                int currentPid = Process.GetCurrentProcess().Id;
-                bool signaled = AppControlPipe.TrySend(new AppControlMessage
-                {
-                    Command = AppControlCommands.Show,
-                    Tab = "activity",
-                    ProcessId = currentPid
-                }, timeoutMs: 150);
-
-                if (signaled)
-                {
-                    return Result.Succeeded;
-                }
-
-                string appExe = UpdateStateStore.GetAppExePath(McpStorageContext.RootDirectory);
-                if (File.Exists(appExe))
-                {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = appExe,
-                        Arguments = $"--show --tab activity --pid {currentPid}",
-                        UseShellExecute = true
-                    });
-                    return Result.Succeeded;
-                }
-
-                TaskDialog.Show(
-                    "Revit MCP",
-                    $"Revit MCP desktop app was not found at:\n{appExe}\n\nInstall or update Revit MCP using the official installer.");
-                return Result.Succeeded;
-            }
-            catch (Exception ex)
-            {
-                message = ex.Message;
-                return Result.Failed;
-            }
         }
     }
 }

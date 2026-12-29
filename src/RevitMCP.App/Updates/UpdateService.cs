@@ -29,7 +29,7 @@ namespace RevitMCP.App.Updates
 
     public static class UpdateService
     {
-        public const string DefaultManifestUrl = "https://github.com/DraftCodeLab/revit-mcp/releases/latest/download/update-manifest.json";
+        public const string DefaultManifestUrl = UpdateHttpClient.DefaultManifestUrl;
 
         public static UpdaterRuntimeContext ResolveContext()
         {
@@ -82,33 +82,23 @@ namespace RevitMCP.App.Updates
                 int plus = v.IndexOf('+');
                 return plus > 0 ? v.Substring(0, plus) : v;
             }
-            return asm.GetName().Version?.ToString(3) ?? "3.0.2";
+            return asm.GetName().Version?.ToString(3) ?? "4.0.3";
         }
 
-        public static async Task<UpdateManifest> FetchManifestAsync(
+        public static Task<UpdateManifest> FetchManifestAsync(
             string manifestUrl,
             string currentVersion,
             string mcpName,
             CancellationToken ct)
         {
-            if (string.IsNullOrWhiteSpace(manifestUrl))
-                throw new InvalidOperationException("Update manifestUrl is not configured.");
-
-            using var handler = new HttpClientHandler { AllowAutoRedirect = true };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd($"{SanitizeToken(mcpName)}-App/{SanitizeToken(currentVersion)}");
-            client.DefaultRequestHeaders.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
-
-            using var response = await client.GetAsync(manifestUrl, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            string json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var manifest = JsonSerializer.Deserialize<UpdateManifest>(json, UpdateStateStore.JsonOptions);
-            if (manifest == null || string.IsNullOrWhiteSpace(manifest.LatestVersion))
-                throw new InvalidDataException("Received an invalid update manifest.");
-            return manifest;
+            return UpdateHttpClient.FetchManifestAsync(
+                manifestUrl,
+                $"{mcpName}-App",
+                currentVersion,
+                ct);
         }
 
-        public static async Task<string> DownloadInstallerAsync(
+        public static Task<string> DownloadInstallerAsync(
             AvailableUpdateInfo update,
             string updatesDir,
             string currentVersion,
@@ -116,78 +106,23 @@ namespace RevitMCP.App.Updates
             IProgress<DownloadProgress>? progress,
             CancellationToken ct)
         {
-            if (update == null) throw new ArgumentNullException(nameof(update));
-            if (string.IsNullOrWhiteSpace(update.InstallerUrl))
-                throw new InvalidOperationException("Update manifest does not contain an installer URL.");
-
-            Directory.CreateDirectory(updatesDir);
-            string fileName = string.IsNullOrWhiteSpace(update.InstallerFile)
-                ? $"RevitMCP-Setup-{update.Version}.exe"
-                : Path.GetFileName(update.InstallerFile);
-
-            string finalPath = Path.Combine(updatesDir, fileName);
-            string partPath = finalPath + ".part";
-
-            if (File.Exists(finalPath) && !string.IsNullOrWhiteSpace(update.Sha256))
-            {
-                try
+            return UpdateHttpClient.DownloadInstallerAsync(
+                update,
+                updatesDir,
+                $"{mcpName}-App",
+                currentVersion,
+                requireSha256: true,
+                onProgress: progress == null ? null : p => progress.Report(new DownloadProgress
                 {
-                    if (UpdateStateStore.VerifyFileSha256(finalPath, update.Sha256))
-                        return finalPath;
-                }
-                catch { }
-            }
-
-            if (File.Exists(partPath))
-            {
-                try { File.Delete(partPath); } catch { }
-            }
-
-            using (var handler = new HttpClientHandler { AllowAutoRedirect = true })
-            using (var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) })
-            {
-                client.DefaultRequestHeaders.UserAgent.ParseAdd($"{SanitizeToken(mcpName)}-App/{SanitizeToken(currentVersion)}");
-                using var response = await client.GetAsync(update.InstallerUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
-
-                long totalBytes = response.Content.Headers.ContentLength ?? update.SizeBytes;
-                using var httpStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                using var fileStream = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true);
-
-                byte[] buffer = new byte[65536];
-                long totalRead = 0;
-                int bytesRead;
-                while ((bytesRead = await httpStream.ReadAsync(buffer, 0, buffer.Length, ct).ConfigureAwait(false)) > 0)
-                {
-                    await fileStream.WriteAsync(buffer, 0, bytesRead, ct).ConfigureAwait(false);
-                    totalRead += bytesRead;
-                    progress?.Report(new DownloadProgress
-                    {
-                        BytesReceived = totalRead,
-                        TotalBytes = totalBytes,
-                        IsVerifying = false
-                    });
-                }
-            }
-
-            progress?.Report(new DownloadProgress { BytesReceived = update.SizeBytes, TotalBytes = update.SizeBytes, IsVerifying = true });
-
-            if (!string.IsNullOrWhiteSpace(update.Sha256) && !UpdateStateStore.VerifyFileSha256(partPath, update.Sha256))
-            {
-                try { File.Delete(partPath); } catch { }
-                throw new InvalidOperationException("SHA-256 verification failed. The downloaded installer was deleted.");
-            }
-
-            if (File.Exists(finalPath)) File.Delete(finalPath);
-            File.Move(partPath, finalPath);
-            return finalPath;
+                    BytesReceived = p.BytesReceived,
+                    TotalBytes = p.TotalBytes,
+                    IsVerifying = p.IsVerifying
+                }),
+                onUsingCached: null,
+                ct: ct);
         }
 
-        public static int CountRunningRevitProcesses()
-        {
-            try { return Process.GetProcessesByName("Revit").Length; }
-            catch { return 0; }
-        }
+        public static int CountRunningRevitProcesses() => RevitProcessProbe.CountRunningRevitProcesses();
 
         public static void LaunchSilentInstaller(string installerPath, string rootDirectory, bool verySilent)
         {
@@ -203,19 +138,6 @@ namespace RevitMCP.App.Updates
                 Arguments = arguments,
                 UseShellExecute = true
             });
-        }
-
-        private static string SanitizeToken(string? raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return "1.0.0";
-            char[] chars = raw!.Trim().ToCharArray();
-            for (int i = 0; i < chars.Length; i++)
-            {
-                char c = chars[i];
-                if (!char.IsLetterOrDigit(c) && c != '.' && c != '-' && c != '_')
-                    chars[i] = '_';
-            }
-            return new string(chars);
         }
     }
 }

@@ -9,6 +9,11 @@ namespace RevitMCP.Tests
 {
     public class Stage5Tests
     {
+        private static readonly JsonSerializerOptions CamelCaseInsensitiveOptions = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNameCaseInsensitive = true
+        };
         [Fact]
         public void UnitConverter_MmAndFeet_RoundtripAccuracy()
         {
@@ -60,12 +65,6 @@ namespace RevitMCP.Tests
         public void ExportViewImageRequest_CropFields_CamelCaseRoundtrip()
         {
             // Mirrors how the MCP server deserializes tool arguments (camelCase, case-insensitive).
-            var options = new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                PropertyNameCaseInsensitive = true
-            };
-
             const string json = """
             {
                 "viewId": 123456,
@@ -75,7 +74,7 @@ namespace RevitMCP.Tests
             }
             """;
 
-            var req = JsonSerializer.Deserialize<ExportViewImageRequest>(json, options);
+            var req = JsonSerializer.Deserialize<ExportViewImageRequest>(json, CamelCaseInsensitiveOptions);
 
             Assert.NotNull(req);
             Assert.NotNull(req!.CropUvMm);
@@ -133,12 +132,6 @@ namespace RevitMCP.Tests
         public void ExportViewDxfRequest_CamelCaseRoundtrip_AndDefaults()
         {
             // Mirrors how the MCP server deserializes tool arguments (camelCase, case-insensitive).
-            var options = new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                PropertyNameCaseInsensitive = true
-            };
-
             const string json = """
             {
                 "viewId": 123456,
@@ -150,7 +143,7 @@ namespace RevitMCP.Tests
             }
             """;
 
-            var req = JsonSerializer.Deserialize<ExportViewDxfRequest>(json, options);
+            var req = JsonSerializer.Deserialize<ExportViewDxfRequest>(json, CamelCaseInsensitiveOptions);
 
             Assert.NotNull(req);
             Assert.Equal(123456, req!.ViewId);

@@ -209,9 +209,6 @@ namespace RevitMCP.Tests
             var registry = McpToolRegistry.CreateDefault();
             var allTools = registry.GetAllTools();
 
-            // Total 33 tools in complete roster
-            Assert.Equal(35, allTools.Count);
-
             var expectedToolNames = new[]
             {
                 // Core (9)
@@ -223,17 +220,19 @@ namespace RevitMCP.Tests
                 "record_lesson", "recall_knowledge", "knowledge_health", "consolidate_knowledge",
                 // API introspection (1)
                 "revit_api_lookup",
-                // Document, Parameter & Schedule (4)
-                "manage_documents", "inspect_schema", "manage_parameters", "export_schedule",
+                // Document, Parameter & Schedule (5)
+                "manage_documents", "inspect_schema", "manage_parameters", "manage_project_parameters", "export_schedule",
                 // Family (2)
                 "inspect_family", "family_parameters",
-                // Query & SQLite Model DB (3)
-                "query_elements", "sync_db", "query_sql",
-                // Modeling & Dimensions (3)
-                "transform_elements", "create_elements", "manage_dimensions",
-                // Analysis, UI & Vision (6)
-                "export_view_image", "export_view_dxf", "check_intersections", "manage_selection", "inspect_element_geometry", "visual_override"
+                // Query & SQLite Model DB (5)
+                "query_elements", "sync_db", "query_sql", "stage_sql", "apply_changes",
+                // Modeling & Documentation (7)
+                "transform_elements", "create_elements", "manage_dimensions", "manage_tags", "manage_annotations", "manage_sheets", "manage_family_geometry",
+                // Analysis, Export, UI & Vision (7)
+                "export_view_image", "export_view_dxf", "export_model", "check_intersections", "manage_selection", "inspect_element_geometry", "visual_override"
             };
+
+            Assert.Equal(expectedToolNames.Length, allTools.Count);
 
             foreach (var name in expectedToolNames)
             {
@@ -244,7 +243,7 @@ namespace RevitMCP.Tests
             }
 
             var schemas = registry.GetToolsListSchema();
-            Assert.Equal(35, schemas.Length);
+            Assert.Equal(expectedToolNames.Length, schemas.Length);
         }
     }
 }

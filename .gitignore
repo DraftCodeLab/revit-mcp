@@ -134,3 +134,10 @@ docs/talk/
 .blameprompt/
 copilot-instructions.md
 .dsh-cost/
+
+# =============================================================================
+# Local QA artifacts, release staging, and icon drafts
+# =============================================================================
+test-artifacts/
+release-assets/
+design/icons/variant-*.png

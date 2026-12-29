@@ -71,6 +71,13 @@
     <PropertyGroup Condition="'$(RevitVersion)' != ''">
         <OutputPath>bin\$(Configuration)\</OutputPath>
         <DefineConstants>$(DefineConstants);REVIT_$(RevitVersion)</DefineConstants>
+        <DefineConstants Condition="$(RevitVersion) &gt;= 2021">$(DefineConstants);REVIT_2021_OR_GREATER</DefineConstants>
+        <DefineConstants Condition="$(RevitVersion) &gt;= 2022">$(DefineConstants);REVIT_2022_OR_GREATER</DefineConstants>
+        <DefineConstants Condition="$(RevitVersion) &gt;= 2023">$(DefineConstants);REVIT_2023_OR_GREATER</DefineConstants>
+        <DefineConstants Condition="$(RevitVersion) &gt;= 2024">$(DefineConstants);REVIT_2024_OR_GREATER</DefineConstants>
+        <DefineConstants Condition="$(RevitVersion) &gt;= 2025">$(DefineConstants);REVIT_2025_OR_GREATER</DefineConstants>
+        <DefineConstants Condition="$(RevitVersion) &gt;= 2026">$(DefineConstants);REVIT_2026_OR_GREATER</DefineConstants>
+        <DefineConstants Condition="$(RevitVersion) &gt;= 2027">$(DefineConstants);REVIT_2027_OR_GREATER</DefineConstants>
     </PropertyGroup>
 
     <PropertyGroup>
@@ -78,6 +85,8 @@
         <LangVersion>latest</LangVersion>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
+        <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+        <AnalysisLevel>latest-recommended</AnalysisLevel>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
         <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
         <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>

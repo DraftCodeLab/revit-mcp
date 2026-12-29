@@ -103,8 +103,9 @@ namespace RevitMCP.Plugin.Utils
                         instance = doc.Create.NewFamilyInstance(curve, symbol, level, structuralType);
                         return RotateIfNeeded(doc, instance, loc, spec.RotationDegrees);
                     }
-                    catch
+                    catch (Exception caughtEx)
                     {
+                        RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FamilyInstanceDispatcher", caughtEx);
                         // Continue to fallbacks
                     }
                 }
@@ -120,8 +121,9 @@ namespace RevitMCP.Plugin.Utils
                         instance = doc.Create.NewFamilyInstance(loc, symbol, view);
                         return RotateIfNeeded(doc, instance, loc, spec.RotationDegrees);
                     }
-                    catch
+                    catch (Exception caughtEx)
                     {
+                        RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FamilyInstanceDispatcher", caughtEx);
                         // Continue to fallbacks
                     }
                 }
@@ -139,8 +141,9 @@ namespace RevitMCP.Plugin.Utils
                         instance = doc.Create.NewFamilyInstance(face, loc, dir, symbol);
                         return RotateIfNeeded(doc, instance, loc, spec.RotationDegrees);
                     }
-                    catch
+                    catch (Exception caughtEx)
                     {
+                        RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FamilyInstanceDispatcher", caughtEx);
                         // Continue to fallbacks
                     }
                 }
@@ -154,8 +157,9 @@ namespace RevitMCP.Plugin.Utils
                     instance = doc.Create.NewFamilyInstance(loc, symbol, refDir, host, structuralType);
                     return RotateIfNeeded(doc, instance, loc, spec.RotationDegrees);
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FamilyInstanceDispatcher", caughtEx);
                     // Continue to fallbacks
                 }
             }
@@ -168,8 +172,9 @@ namespace RevitMCP.Plugin.Utils
                     instance = doc.Create.NewFamilyInstance(loc, symbol, host, level, structuralType);
                     return RotateIfNeeded(doc, instance, loc, spec.RotationDegrees);
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FamilyInstanceDispatcher", caughtEx);
                     // Continue to fallbacks
                 }
             }
@@ -182,8 +187,9 @@ namespace RevitMCP.Plugin.Utils
                     instance = doc.Create.NewFamilyInstance(loc, symbol, host, structuralType);
                     return RotateIfNeeded(doc, instance, loc, spec.RotationDegrees);
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FamilyInstanceDispatcher", caughtEx);
                     // Continue to fallbacks
                 }
             }
@@ -196,8 +202,9 @@ namespace RevitMCP.Plugin.Utils
                     instance = doc.Create.NewFamilyInstance(loc, symbol, level, structuralType);
                     return RotateIfNeeded(doc, instance, loc, spec.RotationDegrees);
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FamilyInstanceDispatcher", caughtEx);
                     // Continue to fallbacks
                 }
             }
@@ -226,7 +233,7 @@ namespace RevitMCP.Plugin.Utils
                             instance = doc.Create.NewFamilyInstance(loc, symbol, fallbackLevel, structuralType);
                             return RotateIfNeeded(doc, instance, loc, spec.RotationDegrees);
                         }
-                        catch { }
+                        catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FamilyInstanceDispatcher", caughtEx); }
                     }
                 }
 

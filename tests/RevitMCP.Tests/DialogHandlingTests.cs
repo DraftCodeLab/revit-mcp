@@ -150,7 +150,7 @@ namespace RevitMCP.Tests
         [Fact]
         public async Task ManageDialogsTool_InspectsAndClicksSafeDialog()
         {
-            int currentPid = Process.GetCurrentProcess().Id;
+            int currentPid = Environment.ProcessId;
             var inspector = new FakeDialogInspector
             {
                 Dialogs = new List<RevitDialogInfo>
@@ -197,7 +197,7 @@ namespace RevitMCP.Tests
         [Fact]
         public async Task ManageDialogsTool_BlocksDangerousButtonWithoutConfirmation()
         {
-            int currentPid = Process.GetCurrentProcess().Id;
+            int currentPid = Environment.ProcessId;
             var inspector = new FakeDialogInspector
             {
                 Dialogs = new List<RevitDialogInfo>

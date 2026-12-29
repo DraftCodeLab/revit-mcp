@@ -81,8 +81,9 @@ namespace RevitMCP.Shared.Updates
 
                 result.Minimum = FindMinimum(result);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("InstalledVersionProbe", caughtEx);
                 // A probe failure must never break the updater.
             }
 
@@ -143,8 +144,9 @@ namespace RevitMCP.Shared.Updates
                 return NormalizeFileVersion(info.FileVersion) ??
                        NormalizeFileVersion(info.ProductVersion);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("InstalledVersionProbe", caughtEx);
                 return null;
             }
         }

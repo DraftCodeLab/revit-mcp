@@ -27,9 +27,65 @@ csharp_indent_case_contents = true
 csharp_style_var_for_built_in_types = false:suggestion
 csharp_style_var_when_type_is_apparent = true:suggestion
 csharp_style_expression_bodied_methods = when_on_single_line:suggestion
-csharp_style_namespace_declarations = file_scoped:warning
+csharp_style_namespace_declarations = block_scoped:warning
 csharp_using_directive_placement = outside_namespace:warning
 dotnet_style_qualification_for_field = false:suggestion
+
+# --- Code Analysis rules (AnalysisLevel=latest-recommended) ---
+# APIs unavailable on netstandard2.0 / net48 (RevitMCP.Shared and Revit 2019-2024 Plugin)
+# CA1510: ArgumentNullException.ThrowIfNull unavailable on netstandard2.0/net48
+dotnet_diagnostic.CA1510.severity = none
+# CA2263: Generic Enum/Array overloads unavailable on netstandard2.0/net48
+dotnet_diagnostic.CA2263.severity = none
+# CA2249: string.Contains(string, StringComparison) unavailable on netstandard2.0/net48
+dotnet_diagnostic.CA2249.severity = none
+
+# Naming rules conflicting with existing DTO/JSON/Revit contracts and test naming
+# CA1707: Underscores allowed (xUnit Method_Scenario_Expected and protocol DTOs)
+dotnet_diagnostic.CA1707.severity = none
+# CA1716: Existing public parameter/member names match external API contracts
+dotnet_diagnostic.CA1716.severity = none
+# CA1720: Existing public parameter/property names match domain terminology
+dotnet_diagnostic.CA1720.severity = none
+# CA1712: Existing enum members preserve wire/API compatibility
+dotnet_diagnostic.CA1712.severity = none
+# CA1711: Existing type suffixes preserve API compatibility
+dotnet_diagnostic.CA1711.severity = none
+
+# Intentional interop / public API compatibility decisions
+# CA1068: Preserve existing DispatchAsync parameter order across public contracts
+dotnet_diagnostic.CA1068.severity = none
+# CA1838: StringBuilder in Win32 P/Invoke declarations is intentional for net48/net8 parity
+dotnet_diagnostic.CA1838.severity = none
+
+# Non-bug optimization/style suggestions (kept as suggestions instead of build noise; CA1310 remains warning)
+# CA1305: Explicit IFormatProvider deferred for a dedicated culture audit
+dotnet_diagnostic.CA1305.severity = suggestion
+# CA1861: Constant array arguments (minor allocation suggestion)
+dotnet_diagnostic.CA1861.severity = suggestion
+# CA1822: Mark members as static (aligned with Stage 3 handler standardization)
+dotnet_diagnostic.CA1822.severity = suggestion
+# CA1805: Explicit default initialization kept for DTO readability
+dotnet_diagnostic.CA1805.severity = suggestion
+# CA1859: Concrete return type micro-optimization
+dotnet_diagnostic.CA1859.severity = suggestion
+
+[src/{RevitMCP.Plugin,RevitMCP.Shared}/**/*.cs]
+# These projects also target net48 / netstandard2.0 (Revit 2019-2024)
+# CA1850: SHA256.HashData unavailable on net48
+dotnet_diagnostic.CA1850.severity = none
+# CA1837: Environment.ProcessId unavailable on net48
+dotnet_diagnostic.CA1837.severity = none
+# CA1865: StartsWith/EndsWith(char) unavailable on net48/netstandard2.0
+dotnet_diagnostic.CA1865.severity = none
+# CA1866: StartsWith/EndsWith(char) unavailable on net48/netstandard2.0
+dotnet_diagnostic.CA1866.severity = none
+# CA1847: string.Contains(char) unavailable on net48/netstandard2.0
+dotnet_diagnostic.CA1847.severity = none
+
+[tests/**/*.cs]
+# xUnit test classes implement IDisposable for temp-dir cleanup and are never subclassed/finalized
+dotnet_diagnostic.CA1816.severity = none
 
 [*.{xaml}]
 indent_size = 4

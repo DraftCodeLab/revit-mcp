@@ -126,6 +126,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class QuerySqlTool : IMcpTool
     {
         public string Name => "query_sql";
+        public bool RequiresRevitInstance => false;
         public string Description =>
             "Run a ReadOnly SQL query (SELECT / WITH / PRAGMA table_info(<table>)) against the local SQLite model snapshot (and attached staging.db if present). Key schemas: elements(row_id, link_row_id, unique_id, element_id, is_type, category, category_id, family_name, type_name, type_row_id, level_row_id, workset_name), param_defs(param_id, name, guid, built_in_param, storage_type, unit_symbol), parameters(element_row_id, param_id, value_text, value_num, value_element_id, is_readonly), levels(row_id, link_row_id, unique_id, element_id, name, elev_mm), links, lookup_elements(unique_id, element_id, kind, name), meta; annotation/documentation catalogs (always synced): tag_types(type_id, family_name, type_name, category, built_in_category, is_active), dimension_types(type_id, family_name, type_name, style_type), text_note_types(type_id, type_name, text_size_mm, font_name, is_bold, is_italic, background), filled_region_types(type_id, type_name, is_masking, fg_pattern_name, fg_color_rgb, bg_pattern_name, bg_color_rgb), annotation_symbol_types(type_id, family_name, type_name, category, built_in_category, is_active), title_block_types(type_id, family_name, type_name, is_active), revisions(revision_id, sequence_number, revision_number, description, revision_date, issued, issued_to, issued_by, visibility), view_family_types(type_id, family_name, type_name, view_family); optional extensions: views(element_row_id, name, view_type, scale, level_row_id, is_template, template_row_id), sheets(element_row_id, sheet_number, sheet_name, is_placeholder, title_block_type_id, width_mm, height_mm), viewports(element_row_id, sheet_row_id, view_row_id, detail_number), schedule_instances, geometry, spatial_elements, element_relations, warnings, warning_elements; views: v_types, v_element_params, v_sheet_views, v_warnings, v_staged_diff; staging: staging.staged_param_updates, staging.staged_type_changes, staging.staged_deletes.";
 
@@ -153,23 +154,24 @@ namespace RevitMCP.Cli.Mcp.Tools
             required = new[] { "sql" }
         };
 
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
+        public Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
         {
             string json = arguments?.ToJsonString() ?? "{}";
             var req = JsonSerializer.Deserialize<QuerySqlRequest>(json, ModelDbToolJson.CompactOptions) ?? new QuerySqlRequest();
 
             QuerySqlResult result = context.ModelDbStore.QuerySql(req);
 
-            return context.FormatMcpTextResult(
+            return Task.FromResult(context.FormatMcpTextResult(
                 idValue,
                 JsonSerializer.Serialize(result, ModelDbToolJson.CompactOptions),
-                isError: !result.Success);
+                isError: !result.Success));
         }
     }
 
     public class StageSqlTool : IMcpTool
     {
         public string Name => "stage_sql";
+        public bool RequiresRevitInstance => false;
         public string Description =>
             "Stage parameter updates, type changes, or element deletions into local staging.db (tables: staged_param_updates, staged_type_changes, staged_deletes) while reading from model.db attached as read-only 'model'. Inspect diff via query_sql on v_staged_diff before calling apply_changes.";
 
@@ -192,17 +194,17 @@ namespace RevitMCP.Cli.Mcp.Tools
             required = new[] { "sql" }
         };
 
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
+        public Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
         {
             string json = arguments?.ToJsonString() ?? "{}";
             var req = JsonSerializer.Deserialize<StageSqlRequest>(json, ModelDbToolJson.CompactOptions) ?? new StageSqlRequest();
 
             StageSqlResult result = context.ModelDbStore.StageSql(req);
 
-            return context.FormatMcpTextResult(
+            return Task.FromResult(context.FormatMcpTextResult(
                 idValue,
                 JsonSerializer.Serialize(result, ModelDbToolJson.CompactOptions),
-                isError: !result.Success);
+                isError: !result.Success));
         }
     }
 
@@ -271,311 +273,22 @@ namespace RevitMCP.Cli.Mcp.Tools
         {
             string json = arguments?.ToJsonString() ?? "{}";
             var req = JsonSerializer.Deserialize<ApplyChangesRequest>(json, ModelDbToolJson.CompactOptions) ?? new ApplyChangesRequest();
-
-            if (string.IsNullOrWhiteSpace(req.TransactionName))
-            {
-                var err = new ApplyChangesResult
-                {
-                    Success = false,
-                    Status = "error",
-                    ErrorCode = "INVALID_REQUEST",
-                    ErrorMessage = "transactionName is required."
-                };
-                return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(err, ModelDbToolJson.CompactOptions), isError: true);
-            }
-
-            if (!context.ModelDbStore.TryBuildPendingChangesPackage(
+            ApplyChangesResult result = await RevitMCP.Cli.Database.StagedChangesApplier.ApplyAsync(
+                context.ModelDbStore,
+                context.Router.GetClientAsync,
                 req,
-                out ApplyChangesPluginRequest? pluginReq,
-                out string? docKey,
-                out var preRejected,
-                out string? errCode,
-                out string? errMsg))
-            {
-                var err = new ApplyChangesResult
-                {
-                    Success = false,
-                    Status = "error",
-                    DocKey = docKey,
-                    ErrorCode = errCode,
-                    ErrorMessage = errMsg
-                };
-                return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(err, ModelDbToolJson.CompactOptions), isError: true);
-            }
-
-            int pluginQueued = pluginReq!.TypeChanges.Count + pluginReq.ParamUpdates.Count + pluginReq.Deletes.Count;
-
-            if (pluginQueued == 0)
-            {
-                var emptyPluginRes = new ApplyChangesPluginResult
-                {
-                    Success = preRejected.Count == 0,
-                    Status = preRejected.Count == 0 ? "ok" : "partial",
-                    DryRun = req.DryRun
-                };
-                ApplyChangesResult emptyFinal = context.ModelDbStore.CommitApplyResults(docKey!, req, emptyPluginRes, preRejected);
-                return context.FormatMcpTextResult(
-                    idValue,
-                    JsonSerializer.Serialize(emptyFinal, ModelDbToolJson.CompactOptions),
-                    isError: !emptyFinal.Success);
-            }
-
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            List<ApplyChangesPluginRequest> batches = BuildBatches(pluginReq);
-
-            if (batches.Count == 1)
-            {
-                ApplyChangesPluginResult singleRes = await client.ApplyChangesAsync(batches[0], cancellationToken).ConfigureAwait(false);
-                ApplyChangesResult finalSingle = context.ModelDbStore.CommitApplyResults(docKey!, req, singleRes, preRejected);
-                finalSingle.BatchesExecuted = 1;
-                if (finalSingle.Warnings != null)
-                {
-                    finalSingle.Warnings = CompactWarnings(finalSingle.Warnings, MaxWarningElementIds);
-                }
-                return context.FormatMcpTextResult(
-                    idValue,
-                    JsonSerializer.Serialize(finalSingle, ModelDbToolJson.CompactOptions),
-                    isError: !finalSingle.Success);
-            }
-
-            // Multi-batch execution for large best_effort queues:
-            // Commit each batch incrementally to staging.db & model.db so completed work is preserved if a later batch fails or hits Revit UI busy.
-            var aggSummary = new ApplyChangesSummary();
-            var aggWarnings = new List<ApplyChangeWarning>();
-            var aggErrorsByCode = new Dictionary<string, ApplyChangeErrorGroup>(StringComparer.OrdinalIgnoreCase);
-            long totalDurationMs = 0;
-            long lastDbRevision = 0;
-            int batchesExecuted = 0;
-            string? fatalErrorCode = null;
-            string? fatalErrorMessage = null;
-            StagedQueueCounts remainingPending = new StagedQueueCounts();
-
-            for (int i = 0; i < batches.Count; i++)
-            {
-                var batchReq = batches[i];
-                var batchPreRejected = i == 0 ? preRejected : new List<StagedChangeOutcome>();
-
-                ApplyChangesPluginResult batchPluginRes = await client.ApplyChangesAsync(batchReq, cancellationToken).ConfigureAwait(false);
-                batchesExecuted++;
-                totalDurationMs += batchPluginRes.DurationMs;
-
-                ApplyChangesResult batchCommitted = context.ModelDbStore.CommitApplyResults(docKey!, req, batchPluginRes, batchPreRejected);
-                lastDbRevision = batchCommitted.DbRevision;
-                remainingPending = batchCommitted.RemainingPending;
-
-                MergeSummary(aggSummary, batchCommitted.Summary);
-                if (batchCommitted.Warnings != null) aggWarnings.AddRange(batchCommitted.Warnings);
-                if (batchCommitted.Errors != null) MergeErrors(aggErrorsByCode, batchCommitted.Errors);
-
-                if (string.Equals(batchCommitted.Status, "error", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(batchCommitted.Status, "rolled_back", StringComparison.OrdinalIgnoreCase))
-                {
-                    fatalErrorCode = batchCommitted.ErrorCode;
-                    fatalErrorMessage = $"Stopped at batch {i + 1}/{batches.Count}: {batchCommitted.ErrorMessage}";
-                    break;
-                }
-            }
-
-            string aggStatus;
-            bool aggSuccess;
-            if (fatalErrorCode != null)
-            {
-                aggStatus = aggSummary.Applied > 0 ? "partial" : "error";
-                aggSuccess = false;
-            }
-            else if (aggSummary.Failed > 0)
-            {
-                aggStatus = "partial";
-                aggSuccess = true;
-            }
-            else
-            {
-                aggStatus = "ok";
-                aggSuccess = true;
-            }
-
-            var compactedWarnings = CompactWarnings(aggWarnings, MaxWarningElementIds);
-            var errorList = aggErrorsByCode.Values.ToList();
-
-            var aggregated = new ApplyChangesResult
-            {
-                Success = aggSuccess,
-                Status = aggStatus,
-                ErrorCode = fatalErrorCode,
-                ErrorMessage = fatalErrorMessage,
-                DocKey = docKey,
-                DryRun = req.DryRun,
-                DbRevision = lastDbRevision,
-                DurationMs = totalDurationMs,
-                Summary = aggSummary,
-                Warnings = compactedWarnings.Count > 0 ? compactedWarnings : null,
-                Errors = errorList.Count > 0 ? errorList : null,
-                RemainingPending = remainingPending,
-                BatchesExecuted = batchesExecuted
-            };
+                cancellationToken).ConfigureAwait(false);
 
             return context.FormatMcpTextResult(
                 idValue,
-                JsonSerializer.Serialize(aggregated, ModelDbToolJson.CompactOptions),
-                isError: !aggregated.Success);
+                JsonSerializer.Serialize(result, ModelDbToolJson.CompactOptions),
+                isError: !result.Success);
         }
 
         public static List<ApplyChangesPluginRequest> BuildBatches(ApplyChangesPluginRequest full)
-        {
-            bool isAtomic = string.Equals(full.ErrorPolicy, "atomic", StringComparison.OrdinalIgnoreCase);
-            if (full.DryRun || isAtomic)
-            {
-                return new List<ApplyChangesPluginRequest> { full };
-            }
-
-            int paramBatchLimit = full.ChunkSize > 0
-                ? Math.Min(full.ChunkSize, MaxParamUpdatesPerBatch)
-                : MaxParamUpdatesPerBatch;
-
-            var batches = new List<ApplyChangesPluginRequest>();
-
-            // Strict order preserved: TypeChanges (25) -> ParamUpdates (500) -> Deletes (100)
-            for (int i = 0; i < full.TypeChanges.Count; i += MaxTypeChangesPerBatch)
-            {
-                var slice = full.TypeChanges.GetRange(i, Math.Min(MaxTypeChangesPerBatch, full.TypeChanges.Count - i));
-                batches.Add(CloneHeader(full, typeChanges: slice));
-            }
-
-            for (int i = 0; i < full.ParamUpdates.Count; i += paramBatchLimit)
-            {
-                var slice = full.ParamUpdates.GetRange(i, Math.Min(paramBatchLimit, full.ParamUpdates.Count - i));
-                batches.Add(CloneHeader(full, paramUpdates: slice));
-            }
-
-            for (int i = 0; i < full.Deletes.Count; i += MaxDeletesPerBatch)
-            {
-                var slice = full.Deletes.GetRange(i, Math.Min(MaxDeletesPerBatch, full.Deletes.Count - i));
-                batches.Add(CloneHeader(full, deletes: slice));
-            }
-
-            if (batches.Count <= 1)
-            {
-                return new List<ApplyChangesPluginRequest> { full };
-            }
-
-            string baseSummary = !string.IsNullOrWhiteSpace(full.ActionSummary)
-                ? full.ActionSummary!.Trim()
-                : full.TransactionName;
-
-            for (int idx = 0; idx < batches.Count; idx++)
-            {
-                var b = batches[idx];
-                string kindLabel = b.TypeChanges.Count > 0 ? $"{b.TypeChanges.Count} types"
-                    : b.ParamUpdates.Count > 0 ? $"{b.ParamUpdates.Count} params"
-                    : $"{b.Deletes.Count} deletes";
-
-                b.TransactionName = $"{full.TransactionName} ({idx + 1}/{batches.Count})";
-                b.ActionSummary = $"{baseSummary} [batch {idx + 1}/{batches.Count}: {kindLabel}]";
-            }
-
-            return batches;
-        }
-
-        private static ApplyChangesPluginRequest CloneHeader(
-            ApplyChangesPluginRequest src,
-            List<StagedTypeChangeItem>? typeChanges = null,
-            List<StagedParamUpdateItem>? paramUpdates = null,
-            List<StagedDeleteItem>? deletes = null)
-        {
-            return new ApplyChangesPluginRequest
-            {
-                ActionSummary = src.ActionSummary,
-                ExpectedDocKey = src.ExpectedDocKey,
-                TransactionName = src.TransactionName,
-                ErrorPolicy = src.ErrorPolicy,
-                DryRun = src.DryRun,
-                ChunkSize = src.ChunkSize,
-                OnlyEmpty = src.OnlyEmpty,
-                TypeChanges = typeChanges ?? new List<StagedTypeChangeItem>(),
-                ParamUpdates = paramUpdates ?? new List<StagedParamUpdateItem>(),
-                Deletes = deletes ?? new List<StagedDeleteItem>()
-            };
-        }
+            => RevitMCP.Cli.Database.StagedChangesApplier.BuildBatches(full);
 
         public static List<ApplyChangeWarning> CompactWarnings(List<ApplyChangeWarning> rawWarnings, int maxIdsPerWarning)
-        {
-            if (rawWarnings == null || rawWarnings.Count == 0)
-                return new List<ApplyChangeWarning>();
-
-            var grouped = new Dictionary<string, (HashSet<long> Ids, int MinCount)>(StringComparer.Ordinal);
-            var order = new List<string>();
-
-            foreach (var w in rawWarnings)
-            {
-                string msg = string.IsNullOrWhiteSpace(w.Message) ? "(warning)" : w.Message.Trim();
-                if (!grouped.TryGetValue(msg, out var entry))
-                {
-                    entry = (new HashSet<long>(), 0);
-                    order.Add(msg);
-                }
-
-                if (w.ElementIds != null)
-                {
-                    foreach (long id in w.ElementIds)
-                    {
-                        if (id > 0) entry.Ids.Add(id);
-                    }
-                }
-
-                int reportedCount = Math.Max(w.ElementCount, w.ElementIds?.Count ?? 0);
-                entry.MinCount = Math.Max(entry.MinCount, reportedCount);
-                grouped[msg] = entry;
-            }
-
-            var result = new List<ApplyChangeWarning>(order.Count);
-            foreach (string msg in order)
-            {
-                var (ids, minCount) = grouped[msg];
-                int total = Math.Max(ids.Count, minCount);
-                bool truncated = ids.Count > maxIdsPerWarning || total > maxIdsPerWarning;
-                result.Add(new ApplyChangeWarning
-                {
-                    Message = msg,
-                    ElementCount = total,
-                    ElementIds = ids.Count > 0 ? ids.Take(maxIdsPerWarning).ToList() : null,
-                    Truncated = truncated
-                });
-            }
-
-            return result;
-        }
-
-        private static void MergeSummary(ApplyChangesSummary target, ApplyChangesSummary part)
-        {
-            if (part == null) return;
-            target.Applied += part.Applied;
-            target.SkippedReadonly += part.SkippedReadonly;
-            target.SkippedCheckedOut += part.SkippedCheckedOut;
-            target.SkippedNonEmpty += part.SkippedNonEmpty;
-            target.SkippedUnchanged += part.SkippedUnchanged;
-            target.SkippedNotFound += part.SkippedNotFound;
-            target.SkippedLinked += part.SkippedLinked;
-            target.Failed += part.Failed;
-        }
-
-        private static void MergeErrors(Dictionary<string, ApplyChangeErrorGroup> target, List<ApplyChangeErrorGroup> part)
-        {
-            foreach (var g in part)
-            {
-                if (!target.TryGetValue(g.ErrorCode, out var existing))
-                {
-                    existing = new ApplyChangeErrorGroup { ErrorCode = g.ErrorCode };
-                    target[g.ErrorCode] = existing;
-                }
-                existing.Count += g.Count;
-                foreach (var s in g.Samples)
-                {
-                    if (existing.Samples.Count < 5)
-                    {
-                        existing.Samples.Add(s);
-                    }
-                }
-            }
-        }
+            => RevitMCP.Cli.Database.StagedChangesApplier.CompactWarnings(rawWarnings, maxIdsPerWarning);
     }
 }

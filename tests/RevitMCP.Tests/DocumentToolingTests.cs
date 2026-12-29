@@ -19,6 +19,7 @@ namespace RevitMCP.Tests
 {
     public class DocumentToolingTests
     {
+        private static readonly JsonSerializerOptions CamelCaseOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         private static JsonObject SchemaOf(object inputSchema) =>
             JsonSerializer.SerializeToNode(inputSchema)!.AsObject();
 
@@ -62,9 +63,8 @@ namespace RevitMCP.Tests
         [Fact]
         public void ManageDocumentsRequest_DeserializesTargetAndActivate()
         {
-            var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
             var request = JsonSerializer.Deserialize<ManageDocumentsRequest>(
-                "{\"action\":\"open\",\"activate\":false,\"documentTitle\":\"Family1\"}", options);
+                "{\"action\":\"open\",\"activate\":false,\"documentTitle\":\"Family1\"}", CamelCaseOptions);
 
             Assert.NotNull(request);
             Assert.False(request!.Activate);
@@ -74,10 +74,9 @@ namespace RevitMCP.Tests
         [Fact]
         public void ManageDocumentsRequest_DeserializesNewProjectFields()
         {
-            var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
             var request = JsonSerializer.Deserialize<ManageDocumentsRequest>(
                 "{\"action\":\"new_project\",\"templatePath\":\"C:\\\\t\\\\m.rte\",\"savePath\":\"C:\\\\out\\\\a.rvt\",\"units\":\"imperial\",\"activate\":false}",
-                options);
+                CamelCaseOptions);
 
             Assert.NotNull(request);
             Assert.Equal("new_project", request!.Action);
@@ -90,7 +89,6 @@ namespace RevitMCP.Tests
         [Fact]
         public void ManageDocumentsResult_SerializesCreatedDocument()
         {
-            var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
             var result = new ManageDocumentsResult
             {
                 Success = true,
@@ -98,7 +96,7 @@ namespace RevitMCP.Tests
                 CreatedDocument = new DocumentInfo { Title = "Family1", PathName = "C:\\a.rfa", IsFamilyDocument = true }
             };
 
-            var json = JsonSerializer.Serialize(result, options);
+            var json = JsonSerializer.Serialize(result, CamelCaseOptions);
             var body = JsonNode.Parse(json)!.AsObject();
 
             Assert.Equal("Family1", body["createdDocument"]!["title"]!.GetValue<string>());

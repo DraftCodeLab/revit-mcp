@@ -25,7 +25,10 @@ param (
     [string]$RepoUrl = "https://github.com/DraftCodeLab/revit-mcp",
 
     [Parameter()]
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+
+    [Parameter()]
+    [switch]$AllowPartial
 )
 
 $ErrorActionPreference = "Stop"
@@ -111,8 +114,12 @@ if (-not $SkipBuild) {
         $config = "R$year"
         dotnet build $pluginProj -c $config --nologo -v q -p:Version=$AppVersion
         if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Skipping Revit $year (build failed or SDK unavailable)"
-            continue
+            if ($AllowPartial) {
+                Write-Warning "Skipping Revit $year (build failed or SDK unavailable; -AllowPartial is set)"
+                continue
+            }
+            Write-Error "Failed to build plugin for Revit $year (configuration $config). Pass -AllowPartial to skip failed versions."
+            exit 1
         }
 
         $builtBin = Join-Path $scriptRoot "src\RevitMCP.Plugin\bin\$config"

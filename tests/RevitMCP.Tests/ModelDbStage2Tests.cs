@@ -15,33 +15,22 @@ using RevitMCP.Cli.Routing;
 using RevitMCP.Shared;
 using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Knowledge;
+using RevitMCP.Tests.TestHelpers;
 using Xunit;
 
 namespace RevitMCP.Tests
 {
-    public class ModelDbStage2Tests : IDisposable
+    public class ModelDbStage2Tests : TempDirectoryTestBase
     {
-        private readonly string _tempRoot;
-
-        public ModelDbStage2Tests()
+        private static readonly JsonSerializerOptions UnescapedCamelCaseOptions = new()
         {
-            _tempRoot = Path.Combine(Path.GetTempPath(), "RevitMCP_ModelDbStage2Tests_" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(_tempRoot);
-        }
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
+        private string _tempRoot => TempRoot;
 
-        public void Dispose()
+        public ModelDbStage2Tests() : base("RevitMCP_ModelDbStage2Tests_")
         {
-            try
-            {
-                if (Directory.Exists(_tempRoot))
-                {
-                    Directory.Delete(_tempRoot, recursive: true);
-                }
-            }
-            catch
-            {
-                // Best-effort cleanup.
-            }
         }
 
         private string WriteDumpFile(IEnumerable<ModelDbDumpRecord> records)
@@ -289,11 +278,7 @@ namespace RevitMCP.Tests
             Assert.Null(resp.Error);
 
             // Serialize with the same unescaped options McpServer uses
-            string outerJson = JsonSerializer.Serialize(resp, new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-            });
+            string outerJson = JsonSerializer.Serialize(resp, UnescapedCamelCaseOptions);
 
             Assert.Contains("Этаж 1", outerJson);
             Assert.Contains("Модель_АР", outerJson);

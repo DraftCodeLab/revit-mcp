@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:RevitMCP.App.ViewModels"
+             xmlns:loc="using:RevitMCP.App.Localization"
+             x:Class="RevitMCP.App.Views.UpdatesView"
+             x:DataType="vm:UpdatesTabViewModel">
+
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="{x:Type vm:ChangelogHeaderItemViewModel}">
+            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource MdOnSurface}" Margin="2,2,0,0" />
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:ChangelogReleaseItemViewModel}">
+            <Border Classes="md-card">
+                <StackPanel Spacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Border Background="{StaticResource MdPrimaryContainer}" CornerRadius="8" Padding="8,2">
+                            <TextBlock Text="{Binding VersionBadge}" Foreground="{StaticResource MdOnPrimaryContainer}" FontSize="11" FontWeight="SemiBold" />
+                        </Border>
+                        <TextBlock Text="{Binding Date}" IsVisible="{Binding HasDate}" Foreground="{StaticResource MdOnSurfaceMuted}" FontSize="11" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding Notes}" Foreground="{StaticResource MdOnSurface}" FontSize="12" LineHeight="19" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:ChangelogToggleItemViewModel}">
+            <Button Classes="md-outlined"
+                    Content="{Binding Label}"
+                    Command="{Binding ToggleCommand}"
+                    HorizontalAlignment="Left"
+                    Margin="0,4,0,0" />
+        </DataTemplate>
+    </UserControl.DataTemplates>
+
+    <Grid RowDefinitions="Auto,Auto,*" Margin="28,24,28,16">
+        <StackPanel Grid.Row="0" Margin="0,0,0,18">
+            <TextBlock Text="{loc:Tr Updates.Title}" FontSize="22" FontWeight="SemiBold" />
+            <TextBlock Text="{loc:Tr Updates.Subtitle}" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" Margin="0,3,0,0" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Classes="md-card" Margin="0,0,6,14">
+            <StackPanel Spacing="12">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding VersionText}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <WrapPanel Orientation="Horizontal">
+                    <Button Classes="md-filled" Content="{Binding InstallButtonText}" IsVisible="{Binding HasAvailableUpdateActions}" Command="{Binding InstallUpdateCommand}" Margin="0,0,8,4" />
+                    <Button Classes="md-outlined" Content="{loc:Tr Updates.SkipBtn}" IsVisible="{Binding HasAvailableUpdateActions}" Command="{Binding SkipUpdateCommand}" Margin="0,0,8,4" />
+                    <Button Classes="md-tonal" Content="{loc:Tr Updates.CheckBtn}" Command="{Binding CheckUpdatesCommand}" Margin="0,0,8,4" />
+                    <Button Classes="md-outlined" Content="{loc:Tr Updates.OpenReleases}" Command="{Binding OpenReleasesCommand}" Margin="0,0,8,4" />
+                </WrapPanel>
+
+                <StackPanel Spacing="6" IsVisible="{Binding IsProgressVisible}">
+                    <TextBlock Text="{Binding ProgressText}" FontSize="12" Foreground="{StaticResource MdPrimary}" />
+                    <ProgressBar Minimum="0" Maximum="100" Height="6" Foreground="{StaticResource MdPrimary}" Background="{StaticResource MdSurfaceHigh}" CornerRadius="3"
+                                 IsIndeterminate="{Binding IsProgressIndeterminate}" Value="{Binding ProgressValue}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <ListBox Grid.Row="2" Classes="md-vlist" ItemsSource="{Binding ChangelogRows}" />
+    </Grid>
+</UserControl>

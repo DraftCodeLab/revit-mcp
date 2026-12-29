@@ -157,7 +157,7 @@ namespace RevitMCP.Plugin.Core
         private RevitSessionInfo? TryGetSession()
         {
             try { return _sessionProvider(); }
-            catch { return null; }
+            catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ActivityEventPublisher", caughtEx); return null; }
         }
 
         private static void PushLive(ActivityEvent ev)

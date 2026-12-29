@@ -40,7 +40,7 @@ namespace RevitMCP.Tests
             }
         }
 
-        private class ReadOnlyTestHandler : TestHandler, IEditModeReadOnlyHandler
+        private sealed class ReadOnlyTestHandler : TestHandler, IEditModeReadOnlyHandler
         {
             public ReadOnlyTestHandler(string method) : base(method, requiresIdleUi: true)
             {

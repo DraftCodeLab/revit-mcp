@@ -1,13 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using Autodesk.Revit.DB;
 
 namespace RevitMCP.Plugin.Utils
 {
     /// <summary>
     /// Multi-version Floor creation utility compatible with Revit 2019 through 2027+.
-    /// Handles the API transition between doc.Create.NewFloor (legacy) and Floor.Create (modern).
+    /// Handles the API transition between doc.Create.NewFloor (Revit 2019-2021) and Floor.Create (Revit 2022+).
     /// </summary>
     public static class FloorCreator
     {
@@ -16,59 +15,27 @@ namespace RevitMCP.Plugin.Utils
             if (doc == null) throw new ArgumentNullException(nameof(doc));
             if (profileLoops == null || profileLoops.Count == 0) throw new ArgumentException("Profile loops cannot be empty.", nameof(profileLoops));
 
-            Floor? floor = null;
+            Floor? floor;
+#if REVIT_2022_OR_GREATER
+            floor = Floor.Create(doc, profileLoops, floorTypeId, levelId);
+#else
+            var floorType = doc.GetElement(floorTypeId) as FloorType;
+            var level = doc.GetElement(levelId) as Level;
 
-            // 1. Try modern Floor.Create method (Revit 2022 - 2027+)
-            MethodInfo? createMethod = typeof(Floor).GetMethod(
-                "Create",
-                BindingFlags.Public | BindingFlags.Static,
-                null,
-                new[] { typeof(Document), typeof(IList<CurveLoop>), typeof(ElementId), typeof(ElementId) },
-                null);
-
-            if (createMethod != null)
+            var curveArray = new CurveArray();
+            foreach (Curve c in profileLoops[0])
             {
-                floor = createMethod.Invoke(null, new object[] { doc, profileLoops, floorTypeId, levelId }) as Floor;
+                curveArray.Append(c);
             }
-            else
-            {
-                // 2. Fallback for Revit 2019 - 2021: doc.Create.NewFloor
-                var floorType = doc.GetElement(floorTypeId) as FloorType;
-                var level = doc.GetElement(levelId) as Level;
 
-                var curveArray = new CurveArray();
-                foreach (Curve c in profileLoops[0])
-                {
-                    curveArray.Append(c);
-                }
-
-                MethodInfo? newFloorMethod = doc.Create.GetType().GetMethod(
-                    "NewFloor",
-                    new[] { typeof(CurveArray), typeof(FloorType), typeof(Level), typeof(bool) });
-
-                if (newFloorMethod != null)
-                {
-                    floor = newFloorMethod.Invoke(doc.Create, new object[] { curveArray, floorType!, level!, isStructural }) as Floor;
-                }
-                else
-                {
-                    MethodInfo? newFloorWithNormal = doc.Create.GetType().GetMethod(
-                        "NewFloor",
-                        new[] { typeof(CurveArray), typeof(FloorType), typeof(Level), typeof(bool), typeof(XYZ) });
-
-                    if (newFloorWithNormal != null)
-                    {
-                        floor = newFloorWithNormal.Invoke(doc.Create, new object[] { curveArray, floorType!, level!, isStructural, XYZ.BasisZ }) as Floor;
-                    }
-                }
-            }
+            floor = doc.Create.NewFloor(curveArray, floorType!, level!, isStructural);
+#endif
 
             if (floor == null)
             {
-                throw new InvalidOperationException("Failed to create Floor: no compatible creation method found on this Revit version.");
+                throw new InvalidOperationException("Failed to create Floor on this Revit version.");
             }
 
-            // Ensure structural parameter
             var structuralParam = floor.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL);
             if (structuralParam != null && !structuralParam.IsReadOnly)
             {

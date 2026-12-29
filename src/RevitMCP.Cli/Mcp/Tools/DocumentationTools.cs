@@ -7,13 +7,13 @@ using RevitMCP.Shared.Protocol;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
-    public class ManageTagsTool : IMcpTool
+    public class ManageTagsTool : RevitProxyToolBase<ManageTagsRequest, ManageTagsResult>
     {
-        public string Name => "manage_tags";
-        public string Description =>
+        public override string Name => "manage_tags";
+        public override string Description =>
             "Inspect, create, move, stagger, or delete tags on a Revit view: IndependentTag (by category, by material, or multi-leader in Revit 2022+), RoomTag/SpaceTag/AreaTag, and MultiReferenceAnnotation (rebar comb). Supports skipAlreadyTagged, overlap detection against tags & dimensions, and autoStagger.";
 
-        public object InputSchema => new
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -54,23 +54,15 @@ namespace RevitMCP.Cli.Mcp.Tools
             required = new[] { "actionSummary", "action" }
         };
 
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ManageTagsRequest>(json, context.JsonOptions) ?? new ManageTagsRequest();
-            var result = await client.ManageTagsAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions), isError: !result.Success);
-        }
     }
 
-    public class ManageAnnotationsTool : IMcpTool
+    public class ManageAnnotationsTool : RevitProxyToolBase<ManageAnnotationsRequest, ManageAnnotationsResult>
     {
-        public string Name => "manage_annotations";
-        public string Description =>
+        public override string Name => "manage_annotations";
+        public override string Description =>
             "Inspect, create, or delete 2D annotations on a view or sheet: FilledRegion / MaskingRegion (by ordered vertex arrays outerLoop + innerLoops in mm, with optional arcs via DXF bulge or midPoint, guaranteed contiguous closed CurveLoop on the view plane), TextNote (with optional leaders), 2D GenericAnnotation / DetailComponent symbols, and RevisionCloud.";
 
-        public object InputSchema => new
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -121,24 +113,16 @@ namespace RevitMCP.Cli.Mcp.Tools
             required = new[] { "actionSummary", "action" }
         };
 
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ManageAnnotationsRequest>(json, context.JsonOptions) ?? new ManageAnnotationsRequest();
-            var result = await client.ManageAnnotationsAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions), isError: !result.Success);
-        }
     }
 
-    public class ManageSheetsTool : IMcpTool
+    public class ManageSheetsTool : RevitProxyToolBase<ManageSheetsRequest, ManageSheetsResult>
     {
-        public string Name => "manage_sheets";
-        public string Description =>
+        public override string Name => "manage_sheets";
+        public override string Description =>
             "Create and compose Revit sheets and views: create_sheet, place_viewport, place_schedule, move_viewport, align_viewports, duplicate_view, set_crop, create_section, create_callout, create_3d_view, set_3d_view, inspect. " +
             "BATCH & 3D TIPS: pass viewports[] directly to create_sheet/place_viewport for 1-call layout with workAreaMm & next_free; pass cropMinMm/cropMaxMm (or elementIds) to duplicate_view for 1-call duplicate+crop; pass moves[] to move_viewport; use create_3d_view/set_3d_view with sectionBox (elementIds+marginMm or min/max), cameraPreset ('iso_ne'|'iso_nw'|'iso_se'|'iso_sw'|'front'|'back'|'left'|'right'|'top') or eyeMm/targetMm, and lockOrientation=true (required before placing tags on 3D views).";
 
-        public object InputSchema => new
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -203,13 +187,5 @@ namespace RevitMCP.Cli.Mcp.Tools
             required = new[] { "actionSummary", "action" }
         };
 
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ManageSheetsRequest>(json, context.JsonOptions) ?? new ManageSheetsRequest();
-            var result = await client.ManageSheetsAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions), isError: !result.Success);
-        }
     }
 }

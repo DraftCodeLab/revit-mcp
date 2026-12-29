@@ -36,7 +36,7 @@ namespace RevitMCP.Cli
 
                 // Stop parsing global server flags once a positional subcommand begins
                 // so '<tool> --help' is handled by the tool rather than top-level help.
-                if (!rawArg.StartsWith("-", StringComparison.Ordinal))
+                if (!rawArg.StartsWith('-'))
                 {
                     subcommandIndex = i;
                     break;
@@ -67,7 +67,7 @@ namespace RevitMCP.Cli
                     }
                     cliProfileArg = args[++i];
                 }
-                else if (arg.StartsWith("--profile="))
+                else if (arg.StartsWith("--profile=", StringComparison.Ordinal))
                 {
                     cliProfileArg = rawArg.Substring("--profile=".Length);
                 }
@@ -80,7 +80,7 @@ namespace RevitMCP.Cli
                     }
                     setProfileArg = args[++i];
                 }
-                else if (arg.StartsWith("--set-profile="))
+                else if (arg.StartsWith("--set-profile=", StringComparison.Ordinal))
                 {
                     setProfileArg = rawArg.Substring("--set-profile=".Length);
                 }

@@ -83,10 +83,12 @@ namespace RevitMCP.Shared.Session
             return Path.Combine(GetSessionsDirectory(), $"{revitVersion}-{processId}.json");
         }
 
+        private static readonly JsonSerializerOptions IndentedJsonOptions = new JsonSerializerOptions { WriteIndented = true };
+
         public static void RegisterSession(RevitSessionInfo session)
         {
             string filePath = GetSessionFilePath(session.RevitVersion, session.ProcessId);
-            string json = JsonSerializer.Serialize(session, new JsonSerializerOptions { WriteIndented = true });
+            string json = JsonSerializer.Serialize(session, IndentedJsonOptions);
             File.WriteAllText(filePath, json);
         }
 
@@ -100,8 +102,9 @@ namespace RevitMCP.Shared.Session
                     File.Delete(filePath);
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("SessionModels", caughtEx);
                 // Ignore cleanup errors on process exit
             }
         }
@@ -133,19 +136,20 @@ namespace RevitMCP.Shared.Session
                         bool isAlive = IsPipeOrProcessAlive(session.PipeName, session.ProcessId);
                         if (!isAlive)
                         {
-                            try { File.Delete(file); } catch { }
+                            try { File.Delete(file); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("SessionModels", caughtEx); }
                             continue;
                         }
                     }
 
                     result.Add(session);
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("SessionModels", caughtEx);
                     // If corrupted file, delete if pruning
                     if (pruneDeadSessions)
                     {
-                        try { File.Delete(file); } catch { }
+                        try { File.Delete(file); } catch (Exception innerCaughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("SessionModels", innerCaughtEx); }
                     }
                 }
             }
@@ -167,8 +171,9 @@ namespace RevitMCP.Shared.Session
             {
                 return false; // Process does not exist
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("SessionModels", caughtEx);
                 // Access denied or other process query issue
             }
 

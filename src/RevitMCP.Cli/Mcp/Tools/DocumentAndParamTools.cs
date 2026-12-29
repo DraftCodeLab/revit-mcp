@@ -7,11 +7,11 @@ using RevitMCP.Shared.Protocol;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
-    public class ManageParametersTool : IMcpTool
+    public class ManageParametersTool : RevitProxyToolBase<ManageParametersRequest, ManageParametersResult>
     {
-        public string Name => "manage_parameters";
-        public string Description => "Batch read or write INSTANCE parameters on project elements (walls, floors, beams, columns, family instances, rooms, ...) by name, BuiltInParameter, or GUID, with automatic metric/SI unit conversion (e.g. mm, m, m2, degrees). Operates on elements in the active document, not on family type definitions. To add/update/rename/remove parameters or formulas inside a FAMILY (shared parameters, per-type values, family types), use family_parameters instead.";
-        public object InputSchema => new
+        public override string Name => "manage_parameters";
+        public override string Description => "Batch read or write INSTANCE parameters on project elements (walls, floors, beams, columns, family instances, rooms, ...) by name, BuiltInParameter, or GUID, with automatic metric/SI unit conversion (e.g. mm, m, m2, degrees). Operates on elements in the active document, not on family type definitions. To add/update/rename/remove parameters or formulas inside a FAMILY (shared parameters, per-type values, family types), use family_parameters instead.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -58,15 +58,6 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary", "elementIds" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ManageParametersRequest>(json, context.JsonOptions) ?? new ManageParametersRequest();
-            var result = await client.ManageParametersAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 
     public class ManageDocumentsTool : IMcpTool
@@ -211,11 +202,11 @@ namespace RevitMCP.Cli.Mcp.Tools
         }
     }
 
-    public class ExportScheduleTool : IMcpTool
+    public class ExportScheduleTool : RevitProxyToolBase<ExportScheduleRequest, ExportScheduleResult>
     {
-        public string Name => "export_schedule";
-        public string Description => "Read Revit schedule tables (ViewSchedule) into structured rows and columns (e.g. steel takeoffs, room finishes, door/window schedules, material takeoffs). Action 'list' returns available schedules, action 'get_data' returns table headers and rows.";
-        public object InputSchema => new
+        public override string Name => "export_schedule";
+        public override string Description => "Read Revit schedule tables (ViewSchedule) into structured rows and columns (e.g. steel takeoffs, room finishes, door/window schedules, material takeoffs). Action 'list' returns available schedules, action 'get_data' returns table headers and rows.";
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -249,14 +240,5 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ExportScheduleRequest>(json, context.JsonOptions) ?? new ExportScheduleRequest();
-            var result = await client.ExportScheduleAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 }

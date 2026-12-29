@@ -5,7 +5,10 @@ using System.IO.Pipes;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using RevitMCP.Shared.Commands;
+using RevitMCP.Shared.Protocol;
 using RevitMCP.Shared.Session;
 
 namespace RevitMCP.App.Services
@@ -13,6 +16,7 @@ namespace RevitMCP.App.Services
     public static class RevitSelectionClient
     {
         private static readonly UTF8Encoding Utf8NoBom = new(false);
+        private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(5);
 
         public static async Task<(bool Ok, string? Error)> SelectElementsAsync(int? processId, List<long> elementIds)
         {
@@ -36,12 +40,11 @@ namespace RevitMCP.App.Services
                 using var pipe = new NamedPipeClientStream(".", target.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                 await pipe.ConnectAsync(1500).ConfigureAwait(false);
 
-                var rpcRequest = new
+                var rpcRequest = new JsonRpcRequest
                 {
-                    jsonrpc = "2.0",
-                    id = 1,
-                    method = "manage_selection",
-                    @params = new
+                    Id = 1,
+                    Method = "manage_selection",
+                    Params = new ManageSelectionRequest
                     {
                         Action = "set",
                         ElementIds = elementIds
@@ -50,11 +53,12 @@ namespace RevitMCP.App.Services
 
                 string payload = JsonSerializer.Serialize(rpcRequest) + "\n";
                 byte[] bytes = Utf8NoBom.GetBytes(payload);
-                await pipe.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+                await pipe.WriteAsync(bytes).ConfigureAwait(false);
                 await pipe.FlushAsync().ConfigureAwait(false);
 
+                using var readCts = new CancellationTokenSource(ReadTimeout);
                 using var reader = new StreamReader(pipe, Utf8NoBom, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
-                string? responseLine = await reader.ReadLineAsync().ConfigureAwait(false);
+                string? responseLine = await reader.ReadLineAsync(readCts.Token).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(responseLine))
                 {
                     return (true, null);
@@ -69,6 +73,10 @@ namespace RevitMCP.App.Services
                 }
 
                 return (true, null);
+            }
+            catch (OperationCanceledException)
+            {
+                return (false, "Timed out waiting for Revit selection response.");
             }
             catch (Exception ex)
             {

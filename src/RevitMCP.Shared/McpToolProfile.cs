@@ -17,6 +17,9 @@ namespace RevitMCP.Shared
     {
         [JsonPropertyName("toolProfile")]
         public string? ToolProfile { get; set; }
+
+        [JsonPropertyName("minimizeToTray")]
+        public bool? MinimizeToTray { get; set; }
     }
 
     public sealed class ResolvedToolProfile
@@ -83,8 +86,9 @@ namespace RevitMCP.Shared
                 return JsonSerializer.Deserialize<McpUserSettings>(json, UpdateStateStore.JsonOptions)
                     ?? new McpUserSettings();
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("McpToolProfile", caughtEx);
                 return new McpUserSettings();
             }
         }

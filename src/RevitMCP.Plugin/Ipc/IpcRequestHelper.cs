@@ -6,8 +6,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autodesk.Revit.UI;
 using RevitMCP.Plugin.Logging;
+using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Protocol;
+using RevitMCP.Shared.Utils;
 
 namespace RevitMCP.Plugin.Ipc
 {
@@ -91,6 +93,42 @@ namespace RevitMCP.Plugin.Ipc
             {
                 return JsonRpcResponse.CreateError(requestId, JsonRpcErrorCodes.InternalError, ex.Message);
             }
+        }
+
+        public static (string Agent, string Summary) ResolveAgentActivity(
+            IAgentAction request,
+            string? action = null,
+            string? fallbackOperation = null,
+            long count = 0)
+        {
+            string summary = HumanFriendlyNaming.ResolveActivitySummary(request.ActionSummary, action, fallbackOperation, count);
+            string agent = HumanFriendlyNaming.ResolveAgentName(request.AgentName);
+            return (agent, summary);
+        }
+
+        public static Task<JsonRpcResponse> DispatchAgentActionAsync<TRequest, TResult>(
+            IpcContext context,
+            object? requestId,
+            TRequest request,
+            string? action,
+            string? fallbackOperation,
+            long count,
+            Func<UIApplication, TResult> work,
+            Func<TResult, (bool success, List<long>? affectedIds, string? errorMessage)> outcomeExtractor,
+            CancellationToken cancellationToken,
+            bool readOnly = false)
+            where TRequest : IAgentAction
+        {
+            var (agent, summary) = ResolveAgentActivity(request, action, fallbackOperation, count);
+            return DispatchWithActivityAsync(
+                context,
+                requestId,
+                agent,
+                summary,
+                work,
+                outcomeExtractor,
+                cancellationToken,
+                readOnly);
         }
 
         public static Task<JsonRpcResponse> DispatchWithActivityAsync<TResult>(

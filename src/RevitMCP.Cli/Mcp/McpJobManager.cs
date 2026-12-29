@@ -92,7 +92,7 @@ namespace RevitMCP.Cli.Mcp
                 finally
                 {
                     CompletedAtUtc = DateTime.UtcNow;
-                    try { _cts.Dispose(); } catch { }
+                    try { _cts.Dispose(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("McpJobManager", caughtEx); }
                 }
             }, CancellationToken.None);
         }
@@ -108,7 +108,7 @@ namespace RevitMCP.Cli.Mcp
             {
                 _cts.Cancel();
             }
-            catch { }
+            catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("McpJobManager", caughtEx); }
 
             return Interlocked.CompareExchange(ref _status, (int)McpJobStatus.Canceled, (int)McpJobStatus.Running) == (int)McpJobStatus.Running
                 || Status == McpJobStatus.Canceled;

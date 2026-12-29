@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.IO.Pipes;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using RevitMCP.Shared.Commands;
@@ -68,8 +69,9 @@ namespace RevitMCP.Cli.Client
                 {
                     await pipeClient.ConnectAsync(timeoutMs, cancellationToken).ConfigureAwait(false);
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx);
                     pipeClient.Dispose();
                     throw;
                 }
@@ -176,8 +178,9 @@ namespace RevitMCP.Cli.Client
                     {
                         response = JsonSerializer.Deserialize<JsonRpcResponse>(line, ResponseJsonOptions);
                     }
-                    catch
+                    catch (Exception caughtEx)
                     {
+                        RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx);
                         continue;
                     }
 
@@ -237,8 +240,9 @@ namespace RevitMCP.Cli.Client
 
                 await writer.WriteMessageAsync(cancelRequest, CancellationToken.None).ConfigureAwait(false);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx);
                 // Best-effort cancellation notification; never fail caller on transport error.
             }
         }
@@ -247,7 +251,7 @@ namespace RevitMCP.Cli.Client
         {
             if (!_connectLock.Wait(0))
             {
-                try { pipe.Dispose(); } catch { }
+                try { pipe.Dispose(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx); }
                 return;
             }
 
@@ -259,7 +263,7 @@ namespace RevitMCP.Cli.Client
                 }
                 else
                 {
-                    try { pipe.Dispose(); } catch { }
+                    try { pipe.Dispose(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx); }
                 }
             }
             finally
@@ -270,15 +274,41 @@ namespace RevitMCP.Cli.Client
 
         private void ResetConnectionLocked()
         {
-            try { _receiveCts?.Cancel(); } catch { }
-            try { _pipeClient?.Dispose(); } catch { }
-            try { _receiveCts?.Dispose(); } catch { }
+            try { _receiveCts?.Cancel(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx); }
+            try { _pipeClient?.Dispose(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx); }
+            try { _receiveCts?.Dispose(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx); }
 
             _receiveCts = null;
             _receiveTask = null;
             _reader = null;
             _writer = null;
             _pipeClient = null;
+        }
+
+        private static TResult? DeserializeResult<TResult>(object? result)
+        {
+            if (result == null) return default;
+            if (result is TResult typed) return typed;
+            if (result is JsonElement elem) return elem.Deserialize<TResult>(ResponseJsonOptions);
+            if (result is JsonNode node) return node.Deserialize<TResult>(ResponseJsonOptions);
+            string json = JsonSerializer.Serialize(result, ResponseJsonOptions);
+            return JsonSerializer.Deserialize<TResult>(json, ResponseJsonOptions);
+        }
+
+        public async Task<TResult> CallAsync<TResult>(
+            string method,
+            object request,
+            CancellationToken cancellationToken = default)
+            where TResult : new()
+        {
+            var response = await SendRequestAsync(method, request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"{method} failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new TResult();
+            return DeserializeResult<TResult>(response.Result) ?? new TResult();
         }
 
         public async Task<ExecuteScriptResult> ExecuteCSharpAsync(ExecuteScriptRequest request, CancellationToken cancellationToken = default)
@@ -299,232 +329,59 @@ namespace RevitMCP.Cli.Client
                 return new ExecuteScriptResult { Success = true };
             }
 
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ExecuteScriptResult>(json) ?? new ExecuteScriptResult { Success = true };
+            return DeserializeResult<ExecuteScriptResult>(response.Result) ?? new ExecuteScriptResult { Success = true };
         }
 
-        public async Task<InspectSchemaResult> InspectSchemaAsync(InspectSchemaRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("inspect_schema", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"inspect_schema failed: {response.Error.Message}");
-            }
+        public Task<InspectSchemaResult> InspectSchemaAsync(InspectSchemaRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<InspectSchemaResult>("inspect_schema", request, cancellationToken);
 
-            if (response.Result == null) return new InspectSchemaResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<InspectSchemaResult>(json) ?? new InspectSchemaResult();
-        }
+        public Task<InspectFamilyResult> InspectFamilyAsync(InspectFamilyRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<InspectFamilyResult>("inspect_family", request, cancellationToken);
 
-        public async Task<InspectFamilyResult> InspectFamilyAsync(InspectFamilyRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("inspect_family", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"inspect_family failed: {response.Error.Message}");
-            }
+        public Task<FamilyParametersResult> FamilyParametersAsync(FamilyParametersRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<FamilyParametersResult>("family_parameters", request, cancellationToken);
 
-            if (response.Result == null) return new InspectFamilyResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<InspectFamilyResult>(json) ?? new InspectFamilyResult();
-        }
+        public Task<QueryElementsResult> QueryElementsAsync(QueryElementsRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<QueryElementsResult>("query_elements", request, cancellationToken);
 
-        public async Task<FamilyParametersResult> FamilyParametersAsync(FamilyParametersRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("family_parameters", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"family_parameters failed: {response.Error.Message}");
-            }
+        public Task<ManageParametersResult> ManageParametersAsync(ManageParametersRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ManageParametersResult>("manage_parameters", request, cancellationToken);
 
-            if (response.Result == null) return new FamilyParametersResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<FamilyParametersResult>(json) ?? new FamilyParametersResult();
-        }
+        public Task<ManageDocumentsResult> ManageDocumentsAsync(ManageDocumentsRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ManageDocumentsResult>("manage_documents", request, cancellationToken);
 
-        public async Task<QueryElementsResult> QueryElementsAsync(QueryElementsRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("query_elements", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"query_elements failed: {response.Error.Message}");
-            }
+        public Task<ExportViewImageResult> ExportViewImageAsync(ExportViewImageRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ExportViewImageResult>("export_view_image", request, cancellationToken);
 
-            if (response.Result == null) return new QueryElementsResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<QueryElementsResult>(json) ?? new QueryElementsResult();
-        }
+        public Task<ExportViewDxfResult> ExportViewDxfAsync(ExportViewDxfRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ExportViewDxfResult>("export_view_dxf", request, cancellationToken);
 
-        public async Task<ManageParametersResult> ManageParametersAsync(ManageParametersRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("manage_parameters", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"manage_parameters failed: {response.Error.Message}");
-            }
+        public Task<TransformElementsResult> TransformElementsAsync(TransformElementsRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<TransformElementsResult>("transform_elements", request, cancellationToken);
 
-            if (response.Result == null) return new ManageParametersResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ManageParametersResult>(json) ?? new ManageParametersResult();
-        }
+        public Task<CreateElementsResult> CreateElementsAsync(CreateElementsRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<CreateElementsResult>("create_elements", request, cancellationToken);
 
-        public async Task<ManageDocumentsResult> ManageDocumentsAsync(ManageDocumentsRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("manage_documents", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"manage_documents failed: {response.Error.Message}");
-            }
+        public Task<CheckIntersectionsResult> CheckIntersectionsAsync(CheckIntersectionsRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<CheckIntersectionsResult>("check_intersections", request, cancellationToken);
 
-            if (response.Result == null) return new ManageDocumentsResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ManageDocumentsResult>(json) ?? new ManageDocumentsResult();
-        }
+        public Task<ManageSelectionResult> ManageSelectionAsync(ManageSelectionRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ManageSelectionResult>("manage_selection", request, cancellationToken);
 
-        public async Task<ExportViewImageResult> ExportViewImageAsync(ExportViewImageRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("export_view_image", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"export_view_image failed: {response.Error.Message}");
-            }
+        public Task<InspectElementGeometryResult> InspectElementGeometryAsync(InspectElementGeometryRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<InspectElementGeometryResult>("inspect_element_geometry", request, cancellationToken);
 
-            if (response.Result == null) return new ExportViewImageResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ExportViewImageResult>(json) ?? new ExportViewImageResult();
-        }
+        public Task<VisualOverrideResult> VisualOverrideAsync(VisualOverrideRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<VisualOverrideResult>("visual_override", request, cancellationToken);
 
-        public async Task<ExportViewDxfResult> ExportViewDxfAsync(ExportViewDxfRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("export_view_dxf", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"export_view_dxf failed: {response.Error.Message}");
-            }
+        public Task<ExportScheduleResult> ExportScheduleAsync(ExportScheduleRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ExportScheduleResult>("export_schedule", request, cancellationToken);
 
-            if (response.Result == null) return new ExportViewDxfResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ExportViewDxfResult>(json) ?? new ExportViewDxfResult();
-        }
+        public Task<ApiLookupResult> RevitApiLookupAsync(ApiLookupRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ApiLookupResult>("revit_api_lookup", request, cancellationToken);
 
-        public async Task<TransformElementsResult> TransformElementsAsync(TransformElementsRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("transform_elements", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"transform_elements failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new TransformElementsResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<TransformElementsResult>(json) ?? new TransformElementsResult();
-        }
-
-        public async Task<CreateElementsResult> CreateElementsAsync(CreateElementsRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("create_elements", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"create_elements failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new CreateElementsResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<CreateElementsResult>(json) ?? new CreateElementsResult();
-        }
-
-        public async Task<CheckIntersectionsResult> CheckIntersectionsAsync(CheckIntersectionsRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("check_intersections", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"check_intersections failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new CheckIntersectionsResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<CheckIntersectionsResult>(json) ?? new CheckIntersectionsResult();
-        }
-
-        public async Task<ManageSelectionResult> ManageSelectionAsync(ManageSelectionRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("manage_selection", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"manage_selection failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new ManageSelectionResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ManageSelectionResult>(json) ?? new ManageSelectionResult();
-        }
-
-        public async Task<InspectElementGeometryResult> InspectElementGeometryAsync(InspectElementGeometryRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("inspect_element_geometry", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"inspect_element_geometry failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new InspectElementGeometryResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<InspectElementGeometryResult>(json) ?? new InspectElementGeometryResult();
-        }
-
-        public async Task<VisualOverrideResult> VisualOverrideAsync(VisualOverrideRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("visual_override", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"visual_override failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new VisualOverrideResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<VisualOverrideResult>(json) ?? new VisualOverrideResult();
-        }
-
-        public async Task<ExportScheduleResult> ExportScheduleAsync(ExportScheduleRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("export_schedule", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"export_schedule failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new ExportScheduleResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ExportScheduleResult>(json) ?? new ExportScheduleResult();
-        }
-
-        public async Task<ApiLookupResult> RevitApiLookupAsync(ApiLookupRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("revit_api_lookup", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"revit_api_lookup failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new ApiLookupResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ApiLookupResult>(json, ResponseJsonOptions)
-                ?? new ApiLookupResult();
-        }
-
-        public async Task<ManageDimensionsResult> ManageDimensionsAsync(ManageDimensionsRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("manage_dimensions", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"manage_dimensions failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new ManageDimensionsResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ManageDimensionsResult>(json, ResponseJsonOptions)
-                ?? new ManageDimensionsResult();
-        }
+        public Task<ManageDimensionsResult> ManageDimensionsAsync(ManageDimensionsRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ManageDimensionsResult>("manage_dimensions", request, cancellationToken);
 
         public async Task<SyncDbPluginResult> SyncDbAsync(SyncDbRequest request, CancellationToken cancellationToken = default)
         {
@@ -549,8 +406,7 @@ namespace RevitMCP.Cli.Client
                 };
             }
 
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<SyncDbPluginResult>(json, ResponseJsonOptions)
+            return DeserializeResult<SyncDbPluginResult>(response.Result)
                 ?? new SyncDbPluginResult
                 {
                     Success = false,
@@ -586,8 +442,7 @@ namespace RevitMCP.Cli.Client
                 };
             }
 
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ApplyChangesPluginResult>(json, ResponseJsonOptions)
+            return DeserializeResult<ApplyChangesPluginResult>(response.Result)
                 ?? new ApplyChangesPluginResult
                 {
                     Success = false,
@@ -598,83 +453,23 @@ namespace RevitMCP.Cli.Client
                 };
         }
 
-        public async Task<ManageTagsResult> ManageTagsAsync(ManageTagsRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("manage_tags", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"manage_tags failed: {response.Error.Message}");
-            }
+        public Task<ManageTagsResult> ManageTagsAsync(ManageTagsRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ManageTagsResult>("manage_tags", request, cancellationToken);
 
-            if (response.Result == null) return new ManageTagsResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ManageTagsResult>(json, ResponseJsonOptions) ?? new ManageTagsResult();
-        }
+        public Task<ManageAnnotationsResult> ManageAnnotationsAsync(ManageAnnotationsRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ManageAnnotationsResult>("manage_annotations", request, cancellationToken);
 
-        public async Task<ManageAnnotationsResult> ManageAnnotationsAsync(ManageAnnotationsRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("manage_annotations", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"manage_annotations failed: {response.Error.Message}");
-            }
+        public Task<ManageSheetsResult> ManageSheetsAsync(ManageSheetsRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ManageSheetsResult>("manage_sheets", request, cancellationToken);
 
-            if (response.Result == null) return new ManageAnnotationsResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ManageAnnotationsResult>(json, ResponseJsonOptions) ?? new ManageAnnotationsResult();
-        }
+        public Task<ManageFamilyGeometryResult> ManageFamilyGeometryAsync(ManageFamilyGeometryRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ManageFamilyGeometryResult>("manage_family_geometry", request, cancellationToken);
 
-        public async Task<ManageSheetsResult> ManageSheetsAsync(ManageSheetsRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("manage_sheets", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"manage_sheets failed: {response.Error.Message}");
-            }
+        public Task<ManageProjectParametersResult> ManageProjectParametersAsync(ManageProjectParametersRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ManageProjectParametersResult>("manage_project_parameters", request, cancellationToken);
 
-            if (response.Result == null) return new ManageSheetsResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ManageSheetsResult>(json, ResponseJsonOptions) ?? new ManageSheetsResult();
-        }
-
-        public async Task<ManageFamilyGeometryResult> ManageFamilyGeometryAsync(ManageFamilyGeometryRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("manage_family_geometry", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"manage_family_geometry failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new ManageFamilyGeometryResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ManageFamilyGeometryResult>(json, ResponseJsonOptions) ?? new ManageFamilyGeometryResult();
-        }
-
-        public async Task<ManageProjectParametersResult> ManageProjectParametersAsync(ManageProjectParametersRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("manage_project_parameters", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"manage_project_parameters failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new ManageProjectParametersResult();
-            string json = JsonSerializer.Serialize(response.Result, ResponseJsonOptions);
-            return JsonSerializer.Deserialize<ManageProjectParametersResult>(json, ResponseJsonOptions) ?? new ManageProjectParametersResult();
-        }
-
-        public async Task<ExportModelResult> ExportModelAsync(ExportModelRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("export_model", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"export_model failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new ExportModelResult();
-            string json = JsonSerializer.Serialize(response.Result, ResponseJsonOptions);
-            return JsonSerializer.Deserialize<ExportModelResult>(json, ResponseJsonOptions) ?? new ExportModelResult();
-        }
+        public Task<ExportModelResult> ExportModelAsync(ExportModelRequest request, CancellationToken cancellationToken = default)
+            => CallAsync<ExportModelResult>("export_model", request, cancellationToken);
 
         public async Task LogActivityAsync(LogActivityRequest request, CancellationToken cancellationToken = default)
         {
@@ -684,8 +479,9 @@ namespace RevitMCP.Cli.Client
                 cts.CancelAfter(400);
                 await SendRequestAsync("log_activity", request, cts.Token).ConfigureAwait(false);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx);
                 // Best-effort activity pane reporting; never fail or block local SQL tools.
             }
         }
@@ -713,11 +509,12 @@ namespace RevitMCP.Cli.Client
             }
             else
             {
-                try { _receiveCts?.Cancel(); } catch { }
-                try { _pipeClient?.Dispose(); } catch { }
+                try { _receiveCts?.Cancel(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx); }
+                try { _pipeClient?.Dispose(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpClient", caughtEx); }
             }
 
             _connectLock.Dispose();
+            GC.SuppressFinalize(this);
         }
     }
 }

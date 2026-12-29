@@ -5,10 +5,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using RevitMCP.Cli.Client;
 using RevitMCP.Shared.Session;
+using RevitMCP.Shared.Utils;
 
 namespace RevitMCP.Cli.Routing
 {
-    public class RevitSessionRouter
+    public class RevitSessionRouter : IRevitSessionRouter
     {
         private int? _selectedPid;
         private readonly AsyncLocal<int?> _callPid = new AsyncLocal<int?>();
@@ -22,28 +23,7 @@ namespace RevitMCP.Cli.Routing
         public IDisposable UseInstance(int pid)
         {
             if (pid <= 0) throw new ArgumentOutOfRangeException(nameof(pid), "Process ID must be positive.");
-            return new CallInstanceScope(this, pid);
-        }
-
-        private sealed class CallInstanceScope : IDisposable
-        {
-            private readonly RevitSessionRouter _router;
-            private readonly int? _previousPid;
-            private bool _disposed;
-
-            public CallInstanceScope(RevitSessionRouter router, int pid)
-            {
-                _router = router;
-                _previousPid = router._callPid.Value;
-                router._callPid.Value = pid;
-            }
-
-            public void Dispose()
-            {
-                if (_disposed) return;
-                _disposed = true;
-                _router._callPid.Value = _previousPid;
-            }
+            return new AsyncLocalScope<int?>(_callPid, pid);
         }
 
         public void SelectInstance(int pid)
@@ -129,7 +109,7 @@ namespace RevitMCP.Cli.Routing
                 {
                     if (_clientsByPipe.Remove(deadPipe, out var deadClient))
                     {
-                        try { deadClient.Dispose(); } catch { }
+                        try { deadClient.Dispose(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitSessionRouter", caughtEx); }
                     }
                 }
 
@@ -147,8 +127,9 @@ namespace RevitMCP.Cli.Routing
                 {
                     await client.ConnectAsync(3000, cancellationToken).ConfigureAwait(false);
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitSessionRouter", caughtEx);
                     client.Dispose();
                     throw;
                 }
@@ -160,6 +141,17 @@ namespace RevitMCP.Cli.Routing
             {
                 _clientLock.Release();
             }
+        }
+
+        public void Dispose()
+        {
+            foreach (var client in _clientsByPipe.Values)
+            {
+                try { client.Dispose(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitSessionRouter", caughtEx); }
+            }
+            _clientsByPipe.Clear();
+            _clientLock.Dispose();
+            GC.SuppressFinalize(this);
         }
     }
 }

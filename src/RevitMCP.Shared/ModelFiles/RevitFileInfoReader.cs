@@ -227,8 +227,9 @@ namespace RevitMCP.Shared.ModelFiles
                     Path.GetFullPath(b).TrimEnd('\\', '/'),
                     StringComparison.OrdinalIgnoreCase);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitFileInfoReader", caughtEx);
                 return false;
             }
         }

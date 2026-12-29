@@ -53,7 +53,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                         };
                     }
 
-                    return SyncDbHandler.Execute(doc, syncReq, reportProgress);
+                    return new SyncDbHandler().Execute(doc, syncReq, reportProgress);
                 },
                 res => (res.Success, (List<long>?)null, res.ErrorMessage),
                 cancellationToken,
@@ -127,7 +127,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                         };
                     }
 
-                    return ApplyChangesHandler.Execute(doc, applyReq, reportProgress);
+                    return new ApplyChangesHandler().Execute(doc, applyReq, reportProgress);
                 },
                 res => (
                     res.Success,
@@ -182,8 +182,9 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     (long)logReq.DurationMs,
                     logReq.ErrorMessage);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ModelDbIpcHandler", caughtEx);
                 // Best-effort UI logging only.
             }
 

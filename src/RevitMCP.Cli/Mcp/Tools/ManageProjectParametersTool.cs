@@ -7,10 +7,10 @@ using RevitMCP.Shared.Protocol;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
-    public class ManageProjectParametersTool : IMcpTool
+    public class ManageProjectParametersTool : RevitProxyToolBase<ManageProjectParametersRequest, ManageProjectParametersResult>
     {
-        public string Name => "manage_project_parameters";
-        public string Description =>
+        public override string Name => "manage_project_parameters";
+        public override string Description =>
             "Inspect and manage Revit project parameter bindings and read the Shared Parameters File (FOP / SharedParametersFilename) across Revit 2019-2027. " +
             "Actions: 'inspect_bindings' (list Document.ParameterBindings with IsShared/GUID via SharedParameterElement, bindingKind, parameterGroup, categories, plus optional unboundShared and bindableCategories), " +
             "'inspect_shared_file' (read-only inspection of SharedParametersFilename or an explicit sharedParametersFile without modifying it), " +
@@ -19,7 +19,7 @@ namespace RevitMCP.Cli.Mcp.Tools
             "'remove_binding' (delete a binding; requires confirmDelete: true). " +
             "NEVER creates or modifies the Shared Parameters .txt file.";
 
-        public object InputSchema => new
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -63,13 +63,5 @@ namespace RevitMCP.Cli.Mcp.Tools
             required = new[] { "actionSummary", "action" }
         };
 
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ManageProjectParametersRequest>(json, context.JsonOptions) ?? new ManageProjectParametersRequest();
-            var result = await client.ManageProjectParametersAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions), isError: !result.Success);
-        }
     }
 }

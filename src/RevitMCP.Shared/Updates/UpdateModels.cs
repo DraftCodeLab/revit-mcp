@@ -94,18 +94,6 @@ namespace RevitMCP.Shared.Updates
         public DateTime DetectedAtUtc { get; set; }
     }
 
-    public sealed class PendingPostInstallRecord
-    {
-        [JsonPropertyName("fromVersion")]
-        public string FromVersion { get; set; } = string.Empty;
-
-        [JsonPropertyName("toVersion")]
-        public string ToVersion { get; set; } = string.Empty;
-
-        [JsonPropertyName("releases")]
-        public List<ReleaseEntry> Releases { get; set; } = new List<ReleaseEntry>();
-    }
-
     /// <summary>
     /// Marker written before the installer starts and cleared only after the installed files
     /// report the target version. It lets a later background check finish an interrupted update.
@@ -165,9 +153,6 @@ namespace RevitMCP.Shared.Updates
 
         [JsonPropertyName("availableUpdate")]
         public AvailableUpdateInfo? AvailableUpdate { get; set; }
-
-        [JsonPropertyName("pendingPostInstall")]
-        public PendingPostInstallRecord? PendingPostInstall { get; set; }
 
         [JsonPropertyName("lastAppliedUpdate")]
         public AppliedUpdateRecord? LastAppliedUpdate { get; set; }

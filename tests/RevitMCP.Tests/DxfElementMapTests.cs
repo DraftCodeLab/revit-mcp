@@ -12,6 +12,7 @@ namespace RevitMCP.Tests
     /// </summary>
     public class DxfElementMapTests
     {
+        private static readonly JsonSerializerOptions CaseInsensitiveOptions = new() { PropertyNameCaseInsensitive = true };
         // Minimal DXF mirroring Revit's real output: a BLOCKS section (must be ignored) and an ENTITIES
         // section with an INSERT (flags 1/5/2 + block name), an MTEXT and LINE for one level (element 339),
         // and a HATCH that carries no REVIT XDATA.
@@ -226,8 +227,7 @@ namespace RevitMCP.Tests
                 Assert.Contains("\"howTo\"", json);
                 Assert.DoesNotContain("\"annotationElementId\": null", json); // nulls omitted
 
-                var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                var roundTrip = JsonSerializer.Deserialize<DxfElementMap>(json, options);
+                var roundTrip = JsonSerializer.Deserialize<DxfElementMap>(json, CaseInsensitiveOptions);
                 Assert.NotNull(roundTrip);
                 Assert.Equal(4, roundTrip!.EntityCount);
                 Assert.Equal(2, roundTrip.ElementCount);

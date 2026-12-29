@@ -20,7 +20,6 @@ namespace RevitMCP.Cli.Diagnostics
     {
         public static async Task<ExecutionDiagnosis?> TryBuildAsync(
             McpToolContext context,
-            string code,
             ExecuteScriptResult result,
             CancellationToken cancellationToken)
         {
@@ -43,8 +42,9 @@ namespace RevitMCP.Cli.Diagnostics
                 {
                     client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FailureDiagnoser", caughtEx);
                     // The plugin may be gone; local hints still help.
                 }
 
@@ -62,11 +62,11 @@ namespace RevitMCP.Cli.Diagnostics
                     }
                 }
 
-                _ = code; // Reserved for future code-aware member extraction.
                 return AnalyzeError(error, result.ErrorCode, revitVersion, lookup);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FailureDiagnoser", caughtEx);
                 // Diagnosis must never hide the original failure.
                 return null;
             }
@@ -154,8 +154,9 @@ namespace RevitMCP.Cli.Diagnostics
                 request.Kind = "any";
                 return await client.RevitApiLookupAsync(request, cancellationToken).ConfigureAwait(false);
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("FailureDiagnoser", caughtEx);
                 return null;
             }
         }
@@ -339,7 +340,7 @@ namespace RevitMCP.Cli.Diagnostics
                 return null;
             }
 
-            string symptom = firstLine.Length > 300 ? firstLine.Substring(0, 297) + "..." : firstLine;
+            string symptom = firstLine.Length > 300 ? string.Concat(firstLine.AsSpan(0, 297), "...") : firstLine;
             string? rule = diagnosis.Hints.Count > 0 ? diagnosis.Hints[0] : null;
             if (string.IsNullOrWhiteSpace(rule))
             {
@@ -424,7 +425,7 @@ namespace RevitMCP.Cli.Diagnostics
                 return string.Empty;
             }
 
-            return value!.Length <= max ? value : value.Substring(0, Math.Max(0, max - 3)) + "...";
+            return value!.Length <= max ? value : string.Concat(value.AsSpan(0, Math.Max(0, max - 3)), "...");
         }
 
         private static bool Contains(string? value, string needle)

@@ -1,93 +1,73 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
-using System.Xml.Linq;
+using RevitMCP.App.Services;
 using Xunit;
 
 namespace RevitMCP.Tests.Updates
 {
     public class LocalizationDictionaryTests
     {
-        private static readonly XNamespace XamlNs = "http://schemas.microsoft.com/winfx/2006/xaml";
         private static readonly Regex PlaceholderRegex = new Regex(@"\{(\d+)(?:[^}]*)\}", RegexOptions.Compiled);
 
-        private static string FindLocalizationDirectory()
+        [Fact]
+        public void AppStrings_HaveNonEmptyValuesAndMatchingPlaceholdersAcrossLanguages()
         {
-            DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
-            while (dir != null)
+            var allLanguages = AppStrings.AllLanguages;
+            Assert.True(allLanguages.ContainsKey(AppStrings.DefaultLanguage), "Default 'en' locale must be embedded.");
+            Assert.True(allLanguages.ContainsKey("ru"), "'ru' locale must be embedded.");
+
+            var baseLocale = allLanguages[AppStrings.DefaultLanguage];
+            Assert.NotEmpty(baseLocale);
+
+            foreach (var (lang, map) in allLanguages)
             {
-                string candidate = Path.Combine(dir.FullName, "src", "Localization");
-                if (Directory.Exists(candidate))
-                    return candidate;
-                dir = dir.Parent;
+                Assert.Equal(baseLocale.Count, map.Count);
+
+                foreach (var (key, baseValue) in baseLocale)
+                {
+                    Assert.False(string.IsNullOrWhiteSpace(key), "Localization key must not be empty.");
+                    Assert.False(string.IsNullOrWhiteSpace(baseValue), $"Empty EN value for key '{key}'");
+                    Assert.True(map.TryGetValue(key, out string? localized), $"Missing key '{key}' in locale '{lang}'.");
+                    Assert.False(string.IsNullOrWhiteSpace(localized), $"Empty value for key '{key}' in locale '{lang}'.");
+
+                    var basePlaceholders = ExtractPlaceholders(baseValue);
+                    var localizedPlaceholders = ExtractPlaceholders(localized!);
+                    Assert.Equal(basePlaceholders, localizedPlaceholders);
+                }
             }
-            throw new DirectoryNotFoundException("Could not locate src/Localization from test output directory.");
-        }
-
-        private static Dictionary<string, string> LoadEntries(string filePath)
-        {
-            var doc = XDocument.Load(filePath);
-            Assert.NotNull(doc.Root);
-
-            var dict = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var elem in doc.Root!.Elements())
-            {
-                XAttribute? keyAttr = elem.Attribute(XamlNs + "Key");
-                Assert.NotNull(keyAttr);
-                string key = keyAttr!.Value;
-                Assert.False(string.IsNullOrWhiteSpace(key));
-                Assert.False(dict.ContainsKey(key), $"Duplicate x:Key '{key}' in {Path.GetFileName(filePath)}");
-
-                string value = elem.Value;
-                Assert.False(string.IsNullOrWhiteSpace(value), $"Empty value for key '{key}' in {Path.GetFileName(filePath)}");
-                dict[key] = value;
-            }
-
-            return dict;
         }
 
         [Fact]
-        public void StringsEnAndRu_HaveExactKeyParityAndMatchingPlaceholders()
+        public void AppStrings_FallsBackToEnglishForUnknownLanguage()
         {
-            string locDir = FindLocalizationDirectory();
-            string enPath = Path.Combine(locDir, "Strings.en.xaml");
-            string ruPath = Path.Combine(locDir, "Strings.ru.xaml");
-
-            Assert.True(File.Exists(enPath));
-            Assert.True(File.Exists(ruPath));
-
-            var en = LoadEntries(enPath);
-            var ru = LoadEntries(ruPath);
-
-            var missingInRu = en.Keys.Except(ru.Keys).ToList();
-            var extraInRu = ru.Keys.Except(en.Keys).ToList();
-
-            Assert.True(missingInRu.Count == 0, "Missing in Strings.ru.xaml: " + string.Join(", ", missingInRu));
-            Assert.True(extraInRu.Count == 0, "Extra in Strings.ru.xaml: " + string.Join(", ", extraInRu));
-
-            Assert.Equal("en", en["Loc.LanguageCode"]);
-            Assert.Equal("ru", ru["Loc.LanguageCode"]);
-
-            foreach (var kv in en)
-            {
-                var enPlaceholders = PlaceholderRegex.Matches(kv.Value)
-                    .Cast<Match>()
-                    .Select(m => m.Groups[1].Value)
-                    .Distinct()
-                    .OrderBy(x => x, StringComparer.Ordinal)
-                    .ToList();
-
-                var ruPlaceholders = PlaceholderRegex.Matches(ru[kv.Key])
-                    .Cast<Match>()
-                    .Select(m => m.Groups[1].Value)
-                    .Distinct()
-                    .OrderBy(x => x, StringComparer.Ordinal)
-                    .ToList();
-
-                Assert.Equal(enPlaceholders, ruPlaceholders);
-            }
+            string expected = AppStrings.Get("Nav.Activity", "en");
+            string actual = AppStrings.Get("Nav.Activity", "de");
+            Assert.Equal(expected, actual);
         }
+
+        [Fact]
+        public void LocalizationManager_NotifiesIndexerOnLanguageChange()
+        {
+            var manager = new LocalizationManager();
+            var changed = new List<string?>();
+            manager.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+            manager.SetLanguage("ru");
+            Assert.Equal("Активность", manager["Nav.Activity"]);
+            Assert.Contains("Item[]", changed);
+
+            manager.SetLanguage("en");
+            Assert.Equal("Activity", manager["Nav.Activity"]);
+        }
+
+        private static List<string> ExtractPlaceholders(string value)
+            => PlaceholderRegex.Matches(value)
+                .Cast<Match>()
+                .Select(m => m.Groups[1].Value)
+                .Distinct()
+                .OrderBy(x => x, StringComparer.Ordinal)
+                .ToList();
     }
 }

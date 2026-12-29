@@ -31,6 +31,7 @@ namespace RevitMCP.Cli.Mcp.Tools
         }
 
         public string Name => "describe_tool";
+        public bool RequiresRevitInstance => false;
         public string Description =>
             "Return the description, full input schema, and C# 'Tools' facade hint (csharpFacade) of up to 5 Revit MCP tools per call (never truncated). " +
             "Pass 'group' to open a whole tool folder at once: " +

@@ -10,7 +10,7 @@ using RevitMCP.Shared.AppControl;
 
 namespace RevitMCP.App
 {
-    public partial class App : Application
+    public partial class App : Application, IDisposable, IAppHost
     {
         private IClassicDesktopStyleApplicationLifetime? _desktop;
         private MainWindow? _mainWindow;
@@ -58,21 +58,28 @@ namespace RevitMCP.App
                     _ = _mainWindow.CheckForUpdatesAsync(silentIfUpToDate: Program.LaunchOptions.StartInTray);
                 }
 
-                desktop.Exit += (_, _) =>
-                {
-                    _controlServer?.Dispose();
-                    if (_trayIcon != null)
-                    {
-                        _trayIcon.IsVisible = false;
-                        _trayIcon.Dispose();
-                    }
-                };
+                desktop.Exit += (_, _) => Dispose();
             }
 
             base.OnFrameworkInitializationCompleted();
         }
 
         public bool IsExplicitExit => _isExplicitExit;
+
+        public void Dispose()
+        {
+            _controlServer?.Dispose();
+            _controlServer = null;
+
+            if (_trayIcon != null)
+            {
+                _trayIcon.IsVisible = false;
+                _trayIcon.Dispose();
+                _trayIcon = null;
+            }
+
+            GC.SuppressFinalize(this);
+        }
 
         public void ShowMainWindow(string? tab = null, int? filterPid = null)
         {
@@ -176,8 +183,9 @@ namespace RevitMCP.App
 
                 _trayIcon.Clicked += (_, _) => ShowMainWindow();
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("App.axaml", caughtEx);
                 // Tray icon is best-effort on headless/restricted environments
             }
         }

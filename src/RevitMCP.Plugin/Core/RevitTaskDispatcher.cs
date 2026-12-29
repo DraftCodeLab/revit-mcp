@@ -7,10 +7,6 @@ using RevitMCP.Shared.Ipc;
 
 namespace RevitMCP.Plugin.Core
 {
-    public class RevitTask : QueuedTask<UIApplication>
-    {
-    }
-
     public class RevitTaskDispatcher : IExternalEventHandler
     {
         private readonly ExternalEvent? _externalEvent;

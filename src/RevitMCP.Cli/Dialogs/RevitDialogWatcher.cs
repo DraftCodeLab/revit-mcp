@@ -58,7 +58,8 @@ namespace RevitMCP.Cli.Dialogs
             }
 
             // Signal raised whenever SetWinEventHook observes a dialog/window show in the target Revit process.
-            var signal = new SemaphoreSlim(0, 1);
+            // Dispose hookScope before signal so the background WinEvent thread stops before signal is freed.
+            using var signal = new SemaphoreSlim(0, 1);
             using var hookScope = StartWinEventHook(processId, signal);
 
             // Track when each dialog HWND was first seen so transient splash/flash windows are ignored.
@@ -128,10 +129,6 @@ namespace RevitMCP.Cli.Dialogs
             catch (OperationCanceledException)
             {
                 // Normal exit when the watched Revit operation completes or caller cancels.
-            }
-            finally
-            {
-                signal.Dispose();
             }
 
             return Array.Empty<RevitDialogInfo>();
@@ -213,19 +210,20 @@ namespace RevitMCP.Cli.Dialogs
                         DispatchMessage(ref msg);
                     }
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitDialogWatcher", caughtEx);
                     _ready.Set();
                 }
                 finally
                 {
                     if (hookDialog != IntPtr.Zero)
                     {
-                        try { UnhookWinEvent(hookDialog); } catch { }
+                        try { UnhookWinEvent(hookDialog); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitDialogWatcher", caughtEx); }
                     }
                     if (hookShow != IntPtr.Zero)
                     {
-                        try { UnhookWinEvent(hookShow); } catch { }
+                        try { UnhookWinEvent(hookShow); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitDialogWatcher", caughtEx); }
                     }
                     _callback = null;
                 }
@@ -258,8 +256,9 @@ namespace RevitMCP.Cli.Dialogs
                         _signal.Release();
                     }
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitDialogWatcher", caughtEx);
                     // Signal may already be disposed during shutdown.
                 }
             }
@@ -272,14 +271,14 @@ namespace RevitMCP.Cli.Dialogs
                 uint tid = _threadId;
                 if (tid != 0)
                 {
-                    try { PostThreadMessage(tid, WM_QUIT, IntPtr.Zero, IntPtr.Zero); } catch { }
+                    try { PostThreadMessage(tid, WM_QUIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitDialogWatcher", caughtEx); }
                 }
 
                 try
                 {
                     _thread?.Join(TimeSpan.FromMilliseconds(300));
                 }
-                catch { }
+                catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitDialogWatcher", caughtEx); }
 
                 _ready.Dispose();
             }

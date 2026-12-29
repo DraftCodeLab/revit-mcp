@@ -7,16 +7,17 @@ using RevitMCP.Shared.Protocol;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
-    public class ExportModelTool : IMcpTool
+    public class ExportModelTool : RevitProxyToolBase<ExportModelRequest, ExportModelResult>
     {
-        public string Name => "export_model";
-        public string Description =>
-            "Unified file export for Revit models, views, and sheets: PDF (native vector on Revit 2022+), DWG, DXF, IFC, and NWC (when Navisworks exporter is installed). " +
+        public override string Name => "export_model";
+        public override string Description =>
+            "Unified deliverable file export for Revit models, views, and sheets: PDF (native vector on Revit 2022+), DWG, DXF, IFC, and NWC (when Navisworks exporter is installed). " +
             "Actions: 'list_setups' (check available exporters and saved ExportPDFSettings/ExportDWGSettings in the document), " +
-            "'export' (export to outputDirectory and return created outputFiles[] with byte sizes). " +
-            "Note: keep using export_view_image for PNG/JPEG visual inspection and export_schedule for schedule tables.";
+            "'export' (export clean files to outputDirectory and return created outputFiles[] with byte sizes). " +
+            "Note: use export_view_dxf instead when you need a 2D analysis snapshot of a single view (with crop window, UV origin mapping, and Revit element-ID sidecar), " +
+            "export_view_image for PNG/JPEG visual inspection, and export_schedule for schedule tables.";
 
-        public object InputSchema => new
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -42,9 +43,9 @@ namespace RevitMCP.Cli.Mcp.Tools
                 hideScopeBoxes = new { type = "boolean", description = "PDF: hide scope boxes." },
                 hideReferencePlanes = new { type = "boolean", description = "PDF: hide reference planes." },
                 stopOnError = new { type = "boolean", description = "PDF: stop on first export error." },
-                dwgVersion = new { type = "string", description = "DWG ACADVersion (e.g. 'R2018', 'R2013', 'R2010', 'R2007', 'Default')." },
+                dwgVersion = new { type = "string", description = "DWG/DXF ACADVersion (e.g. 'R2018', 'R2013', 'R2010', 'R2007', 'Default')." },
                 mergedViews = new { type = "boolean", description = "DWG: merge views into a single file." },
-                exportOfSolids = new { type = "string", description = "DWG SolidGeometry enum name." },
+                exportOfSolids = new { type = "string", description = "DWG/DXF SolidGeometry enum name." },
                 ifcVersion = new { type = "string", description = "IFCVersion (e.g. 'IFC2x3', 'IFC2x3CV2', 'IFC4', 'IFC4RV', 'IFC4DTV')." },
                 exportBaseQuantities = new { type = "boolean", description = "IFC: export base quantities." },
                 spaceBoundaryLevel = new { type = "integer", description = "IFC: space boundary level (0, 1, or 2)." },
@@ -59,13 +60,5 @@ namespace RevitMCP.Cli.Mcp.Tools
             required = new[] { "actionSummary" }
         };
 
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ExportModelRequest>(json, context.JsonOptions) ?? new ExportModelRequest();
-            var result = await client.ExportModelAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions), isError: !result.Success);
-        }
     }
 }

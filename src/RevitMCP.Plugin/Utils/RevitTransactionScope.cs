@@ -14,10 +14,12 @@ namespace RevitMCP.Plugin.Utils
     {
         private readonly Transaction? _transaction;
         private readonly SubTransaction? _subTransaction;
+        private readonly SmartFailuresPreprocessor? _preprocessor;
 
-        private RevitTransactionHandle(Transaction transaction)
+        private RevitTransactionHandle(Transaction transaction, SmartFailuresPreprocessor preprocessor)
         {
             _transaction = transaction;
+            _preprocessor = preprocessor;
         }
 
         private RevitTransactionHandle(SubTransaction subTransaction)
@@ -26,6 +28,10 @@ namespace RevitMCP.Plugin.Utils
         }
 
         public bool IsSubTransaction => _subTransaction != null;
+        public System.Collections.Generic.IReadOnlyList<WarningRecord> CapturedWarnings =>
+            _preprocessor != null
+                ? (System.Collections.Generic.IReadOnlyList<WarningRecord>)_preprocessor.CapturedWarnings
+                : Array.Empty<WarningRecord>();
 
         public static RevitTransactionHandle Start(
             Document doc,
@@ -42,13 +48,15 @@ namespace RevitMCP.Plugin.Utils
             }
 
             var tx = new Transaction(doc, string.IsNullOrWhiteSpace(transactionName) ? "Revit MCP" : transactionName);
+            var preprocessor = warningContext != null
+                ? new SmartFailuresPreprocessor(warningContext)
+                : new SmartFailuresPreprocessor();
             var failureOptions = tx.GetFailureHandlingOptions();
-            failureOptions.SetFailuresPreprocessor(
-                warningContext != null ? new SmartFailuresPreprocessor(warningContext) : new SmartFailuresPreprocessor());
+            failureOptions.SetFailuresPreprocessor(preprocessor);
             failureOptions.SetClearAfterRollback(true);
             tx.SetFailureHandlingOptions(failureOptions);
             tx.Start();
-            return new RevitTransactionHandle(tx);
+            return new RevitTransactionHandle(tx, preprocessor);
         }
 
         public TransactionStatus GetStatus()
@@ -115,59 +123,6 @@ namespace RevitMCP.Plugin.Utils
             return errorMessages.Count > 0
                 ? $"{baseMessage} Revit failures: {string.Join("; ", errorMessages)}"
                 : baseMessage;
-        }
-    }
-
-    /// <summary>
-    /// Runs work inside a <see cref="Transaction"/> when the document is idle, or a
-    /// <see cref="SubTransaction"/> when the caller already has an open transaction.
-    /// </summary>
-    public static class RevitTransactionScope
-    {
-        public static void Execute(
-            Document doc,
-            string transactionName,
-            IScriptExecutionContext? warningContext,
-            Action action)
-        {
-            if (action == null) throw new ArgumentNullException(nameof(action));
-
-            Execute(doc, transactionName, warningContext, () =>
-            {
-                action();
-                return true;
-            });
-        }
-
-        public static T Execute<T>(
-            Document doc,
-            string transactionName,
-            IScriptExecutionContext? warningContext,
-            Func<T> action)
-        {
-            if (doc == null) throw new ArgumentNullException(nameof(doc));
-            if (action == null) throw new ArgumentNullException(nameof(action));
-
-            using (var scope = RevitTransactionHandle.Start(doc, transactionName, warningContext))
-            {
-                try
-                {
-                    T result = action();
-                    if (scope.GetStatus() == TransactionStatus.Started)
-                    {
-                        scope.Commit();
-                    }
-                    return result;
-                }
-                catch
-                {
-                    if (scope.HasStarted() && !scope.HasEnded())
-                    {
-                        scope.RollBack();
-                    }
-                    throw;
-                }
-            }
         }
     }
 }

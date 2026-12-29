@@ -8,6 +8,7 @@ using RevitMCP.Plugin.Commands;
 using RevitMCP.Plugin.Failures;
 using RevitMCP.Plugin.Logging;
 using RevitMCP.Plugin.Scripting;
+using RevitMCP.Plugin.Utils;
 using RevitMCP.Shared.Activity;
 using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Ipc;
@@ -89,7 +90,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                                 return;
                             }
 
-                            string key = SyncDbHandler.ResolveDocKey(doc);
+                            string key = DocumentKeyResolver.Resolve(doc);
                             string title = doc.Title ?? string.Empty;
                             string dedup = !string.IsNullOrEmpty(key) ? key : title;
                             if (!string.IsNullOrEmpty(dedup) && changedDocKeys.Add(dedup))
@@ -101,8 +102,9 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                                 });
                             }
                         }
-                        catch
+                        catch (Exception caughtEx)
                         {
+                            RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("ScriptingIpcHandler", caughtEx);
                             // Never fail script execution because of activity doc tracking.
                         }
                     };
@@ -228,6 +230,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
         public void Dispose()
         {
             _dialogManager?.Dispose();
+            GC.SuppressFinalize(this);
         }
     }
 }

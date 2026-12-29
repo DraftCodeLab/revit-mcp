@@ -7,11 +7,11 @@ using RevitMCP.Shared.Protocol;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
-    public class InspectFamilyTool : IMcpTool
+    public class InspectFamilyTool : RevitProxyToolBase<InspectFamilyRequest, InspectFamilyResult>
     {
-        public string Name => "inspect_family";
+        public override string Name => "inspect_family";
 
-        public string Description =>
+        public override string Description =>
             "Read-only structured snapshot of the active family document (.rfa in the Family Editor). " +
             "One call instead of hand-written execute_csharp dump scripts. Sections: 'info' (always), " +
             "'parameters' (data type, instance/reporting, formula, group, shared GUID, current value), " +
@@ -25,7 +25,7 @@ namespace RevitMCP.Cli.Mcp.Tools
             "unlabelled dimensions have no 'labelParamName'. Use it before editing a family: it replaces the " +
             "guess-and-dump loop for parameters, adaptive points, reference lines and forms.";
 
-        public object InputSchema => new
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -69,22 +69,13 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<InspectFamilyRequest>(json, context.JsonOptions) ?? new InspectFamilyRequest();
-            var result = await client.InspectFamilyAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 
-    public class FamilyParametersTool : IMcpTool
+    public class FamilyParametersTool : RevitProxyToolBase<FamilyParametersRequest, FamilyParametersResult>
     {
-        public string Name => "family_parameters";
+        public override string Name => "family_parameters";
 
-        public string Description =>
+        public override string Description =>
             "Batch CRUD for parameters of the active family document (.rfa in the Family Editor). " +
             "Every action takes an 'items' array and runs the whole batch in ONE transaction, so adding, " +
             "renaming or retyping 30 parameters is one call, not 30. " +
@@ -112,7 +103,7 @@ namespace RevitMCP.Cli.Mcp.Tools
             "dataTypeId/ParameterType name; call action='list' with includeDataTypes=true to see every value " +
             "accepted by the running Revit version.";
 
-        public object InputSchema => new
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -277,22 +268,13 @@ namespace RevitMCP.Cli.Mcp.Tools
             },
             required = new[] { "actionSummary", "action" }
         };
-
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<FamilyParametersRequest>(json, context.JsonOptions) ?? new FamilyParametersRequest();
-            var result = await client.FamilyParametersAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
-        }
     }
 
-    public class ManageFamilyGeometryTool : IMcpTool
+    public class ManageFamilyGeometryTool : RevitProxyToolBase<ManageFamilyGeometryRequest, ManageFamilyGeometryResult>
     {
-        public string Name => "manage_family_geometry";
+        public override string Name => "manage_family_geometry";
 
-        public string Description =>
+        public override string Description =>
             "Create and constrain geometry inside the active Family Editor document (.rfa). All coordinates and lengths are in mm, angles in degrees. " +
             "Actions: 'create_reference_planes' (batch NewReferencePlane + optional symmetricPairs with EQ and labelled overall dimensions), " +
             "'create_sketch' (2D profile/detail/model/symbolic loops with line & bulge arc segments in mm), " +
@@ -302,7 +284,7 @@ namespace RevitMCP.Cli.Mcp.Tools
             "'associate_parameter' (link nested family/form parameters to host family parameters), " +
             "'delete_elements' (delete elements in family by ID).";
 
-        public object InputSchema => new
+        public override object InputSchema => new
         {
             type = "object",
             properties = new
@@ -415,13 +397,5 @@ namespace RevitMCP.Cli.Mcp.Tools
             required = new[] { "actionSummary", "action" }
         };
 
-        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<ManageFamilyGeometryRequest>(json, context.JsonOptions) ?? new ManageFamilyGeometryRequest();
-            var result = await client.ManageFamilyGeometryAsync(req, cancellationToken).ConfigureAwait(false);
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions), isError: !result.Success);
-        }
     }
 }

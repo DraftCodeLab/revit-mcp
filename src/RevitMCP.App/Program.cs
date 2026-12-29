@@ -70,7 +70,7 @@ namespace RevitMCP.App
             }
             finally
             {
-                try { _singleInstanceMutex.ReleaseMutex(); } catch { }
+                try { _singleInstanceMutex.ReleaseMutex(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("Program", caughtEx); }
                 _singleInstanceMutex.Dispose();
             }
         }

@@ -527,7 +527,7 @@ namespace RevitMCP.Tests
                 .Select(s => JsonNode.Parse(JsonSerializer.Serialize(s))!)
                 .ToArray();
 
-            Assert.Equal(35, schemas.Length);
+            Assert.Equal(registry.GetAllTools().Count, schemas.Length);
 
             JsonNode querySchema = schemas.First(s => s["name"]!.GetValue<string>() == "query_elements");
             Assert.Contains("Tools.QueryElements", querySchema["description"]!.GetValue<string>());

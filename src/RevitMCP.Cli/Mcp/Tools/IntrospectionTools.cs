@@ -10,6 +10,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class RevitApiLookupTool : IMcpTool
     {
         public string Name => "revit_api_lookup";
+        public bool RequiresRevitInstance => false;
 
         public string Description =>
             "Read-only reflection over the Revit API assemblies loaded in the running Revit version. " +

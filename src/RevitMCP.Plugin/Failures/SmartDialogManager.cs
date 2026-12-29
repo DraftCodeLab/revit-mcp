@@ -119,6 +119,7 @@ namespace RevitMCP.Plugin.Failures
         public void Dispose()
         {
             Unhook();
+            GC.SuppressFinalize(this);
         }
     }
 }

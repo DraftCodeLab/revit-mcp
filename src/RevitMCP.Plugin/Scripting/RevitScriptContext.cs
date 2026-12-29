@@ -80,7 +80,7 @@ namespace RevitMCP.Plugin.Scripting
             {
                 try
                 {
-                    string key = SyncDbHandler.ResolveDocKey(doc);
+                    string key = DocumentKeyResolver.Resolve(doc);
                     string title = doc.Title ?? string.Empty;
                     string dedup = !string.IsNullOrEmpty(key) ? key : title;
                     if (!string.IsNullOrEmpty(dedup) && _usedDocumentKeys.Add(dedup))
@@ -88,8 +88,9 @@ namespace RevitMCP.Plugin.Scripting
                         _usedDocuments.Add((key, title));
                     }
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitScriptContext", caughtEx);
                     // Non-fatal: document may be in a transient state.
                 }
             }
@@ -112,8 +113,9 @@ namespace RevitMCP.Plugin.Scripting
                     }
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitScriptContext", caughtEx);
                 // Revit may be shutting down; treat as "no document".
             }
 
@@ -156,8 +158,9 @@ namespace RevitMCP.Plugin.Scripting
 
                     return result;
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitScriptContext", caughtEx);
                     if (_dryRun && outermost) CaptureDryRun(Doc, before!);
 
                     if (trans.HasStarted() && !trans.HasEnded())
@@ -233,8 +236,9 @@ namespace RevitMCP.Plugin.Scripting
 
                     return result;
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitScriptContext", caughtEx);
                     if (_dryRun && outermost) CaptureDryRun(Doc, before!);
 
                     if (group.HasStarted() && !group.HasEnded())
@@ -283,7 +287,7 @@ namespace RevitMCP.Plugin.Scripting
             try
             {
                 // Make newly created geometry measurable before the transaction is rolled back.
-                try { doc.Regenerate(); } catch { }
+                try { doc.Regenerate(); } catch (Exception caughtEx) { RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitScriptContext", caughtEx); }
 
                 ScriptDryRunSnapshot after = ScriptDryRunRecorder.Capture(doc);
 
@@ -297,8 +301,9 @@ namespace RevitMCP.Plugin.Scripting
                 _dryRunMeasurements.Clear();
                 _dryRunMeasurements.AddRange(ScriptDryRunRecorder.BuildMeasurements(before, after));
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitScriptContext", caughtEx);
                 // Dry-run reporting must never replace the script's own result with a probe error.
             }
         }

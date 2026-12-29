@@ -12,6 +12,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class RecordLessonTool : IMcpTool
     {
         public string Name => "record_lesson";
+        public bool RequiresRevitInstance => false;
         public string Description =>
             "Record or update a lesson in long-term memory (%LocalAppData%/RevitMCP/knowledge). " +
             "A lesson needs a scope: appliesWhen or symptoms. Similar entries are rejected with 'needs_resolution' — " +
@@ -94,6 +95,10 @@ namespace RevitMCP.Cli.Mcp.Tools
             }
 
             var result = context.KnowledgeManager.RecordLesson(req);
+            if (result.Status == "created" || result.Status == "merged")
+            {
+                context.KnowledgeManager.TryAutoMaintainIfDue(force: true);
+            }
             bool isError = result.Status == "rejected";
             return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions), isError));
         }
@@ -102,6 +107,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class RecallKnowledgeTool : IMcpTool
     {
         public string Name => "recall_knowledge";
+        public bool RequiresRevitInstance => false;
         public string Description =>
             "Long-term memory lookup. Default mode: ranked recall before starting a task — canonical rules plus the " +
             "lessons that match your task text or error text, filtered by Revit version and status (archived/superseded " +
@@ -193,6 +199,11 @@ namespace RevitMCP.Cli.Mcp.Tools
                 req.MaxChars ?? KnowledgeRetriever.TotalCharBudget,
                 req.IncludeBody);
 
+            if (injection.InjectedIds.Count > 0)
+            {
+                context.MarkKnowledgeShown(injection.InjectedIds);
+            }
+
             return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(injection.Envelope, context.JsonOptions)));
         }
     }
@@ -200,6 +211,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class KnowledgeHealthTool : IMcpTool
     {
         public string Name => "knowledge_health";
+        public bool RequiresRevitInstance => false;
         public string Description =>
             "Report the state of long-term memory: counts per status, unresolved conflicts, duplicate clusters, " +
             "stale drafts, errors that no lesson covers, and entries tied to one project. Run it before a big task " +
@@ -235,6 +247,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ConsolidateKnowledgeTool : IMcpTool
     {
         public string Name => "consolidate_knowledge";
+        public bool RequiresRevitInstance => false;
         public string Description =>
             "Tidy long-term memory: merge duplicate entries, flag contradictory rules, confirm proven lessons, " +
             "demote rules that keep failing and archive drafts nobody used. Runs as a dry run unless you pass " +

@@ -192,8 +192,9 @@ namespace RevitMCP.Plugin.Failures
                     e.SetProcessingResult(result);
                 }
             }
-            catch
+            catch (Exception caughtEx)
             {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("SmartFailuresPreprocessor", caughtEx);
                 // Never crash Revit's failure pipeline from the fallback hook.
             }
         }
@@ -214,8 +215,9 @@ namespace RevitMCP.Plugin.Failures
                 {
                     _subscribedApp.FailuresProcessing -= _activeHandler;
                 }
-                catch
+                catch (Exception caughtEx)
                 {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("SmartFailuresPreprocessor", caughtEx);
                     // Ignore unsubscription errors during Revit shutdown.
                 }
                 finally

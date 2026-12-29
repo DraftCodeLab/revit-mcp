@@ -1,0 +1,91 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:RevitMCP.App.ViewModels"
+             xmlns:conv="using:RevitMCP.App.Views.Converters"
+             xmlns:loc="using:RevitMCP.App.Localization"
+             x:Class="RevitMCP.App.Views.ClientsView"
+             x:DataType="vm:ClientsTabViewModel">
+
+    <UserControl.Resources>
+        <conv:BrushKeyConverter x:Key="BrushKeyConverter" />
+    </UserControl.Resources>
+
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="{x:Type vm:ClientItemViewModel}">
+            <Border Classes="md-card" Opacity="{Binding CardOpacity}">
+                <Grid RowDefinitions="Auto,Auto,Auto">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="{Binding DisplayName}"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Margin="0,0,8,0"
+                                   ToolTip.Tip="{Binding DisplayName}" />
+                        <Border Grid.Column="1"
+                                Background="{Binding StatusBgBrushKey, Converter={StaticResource BrushKeyConverter}}"
+                                CornerRadius="10"
+                                Padding="8,2"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{Binding StatusText}"
+                                       Foreground="{Binding StatusBrushKey, Converter={StaticResource BrushKeyConverter}}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold" />
+                        </Border>
+                    </Grid>
+
+                    <TextBlock Grid.Row="1"
+                               Text="{Binding ConfigPath}"
+                               FontSize="11"
+                               Foreground="{StaticResource MdOnSurfaceMuted}"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,6,0,12"
+                               ToolTip.Tip="{Binding ConfigPath}" />
+
+                    <Button Grid.Row="2"
+                            Content="{Binding ActionButtonText}"
+                            Command="{Binding ToggleConnectionCommand}"
+                            Classes.md-outlined="{Binding IsConfigured}"
+                            Classes.md-tonal="{Binding IsNotConnected}"
+                            HorizontalAlignment="Left" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:ClientPairRowViewModel}">
+            <Grid ColumnDefinitions="*,12,*">
+                <ContentControl Grid.Column="0" Content="{Binding Left}" />
+                <ContentControl Grid.Column="2" Content="{Binding Right}" IsVisible="{Binding HasRight}" />
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:ClientsHintRowViewModel}">
+            <Border Classes="md-card">
+                <TextBlock Text="{Binding Text}" Foreground="{StaticResource MdOnSurfaceMuted}" FontSize="13" TextWrapping="Wrap" />
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:NotInstalledToggleRowViewModel}">
+            <Button Classes="md-chip"
+                    Content="{Binding Label}"
+                    Command="{Binding ToggleCommand}"
+                    HorizontalAlignment="Left"
+                    Margin="0,6,0,2" />
+        </DataTemplate>
+    </UserControl.DataTemplates>
+
+    <Grid RowDefinitions="Auto,*" Margin="28,24,28,16">
+        <StackPanel Grid.Row="0" Spacing="6" Margin="0,0,0,18">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{loc:Tr Clients.Title}" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Classes="md-outlined" Content="{loc:Tr Clients.Refresh}" Command="{Binding RefreshCommand}" />
+                    <Button Classes="md-filled" Content="{loc:Tr Clients.ConnectFound}" Command="{Binding ConnectDetectedCommand}" />
+                </StackPanel>
+            </Grid>
+            <TextBlock Text="{loc:Tr Clients.Subtitle}" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <ListBox Grid.Row="1" Classes="md-vlist" ItemsSource="{Binding Rows}" />
+    </Grid>
+</UserControl>

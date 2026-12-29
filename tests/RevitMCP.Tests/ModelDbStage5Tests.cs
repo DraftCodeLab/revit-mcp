@@ -7,27 +7,17 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using RevitMCP.Cli.Database;
 using RevitMCP.Shared.Commands;
+using RevitMCP.Tests.TestHelpers;
 using Xunit;
 
 namespace RevitMCP.Tests
 {
-    public class ModelDbStage5Tests : IDisposable
+    public class ModelDbStage5Tests : TempDirectoryTestBase
     {
-        private readonly string _tempRoot;
+        private string _tempRoot => TempRoot;
 
-        public ModelDbStage5Tests()
+        public ModelDbStage5Tests() : base("RevitMCP_Stage5Tests_")
         {
-            _tempRoot = Path.Combine(Path.GetTempPath(), "RevitMCP_Stage5Tests_" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(_tempRoot);
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, recursive: true);
-            }
-            catch { }
         }
 
         private string WriteDumpFile(IEnumerable<ModelDbDumpRecord> records)
