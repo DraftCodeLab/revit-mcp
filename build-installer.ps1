@@ -1,28 +1,10 @@
 [CmdletBinding()]
 param (
-    [Parameter(Position = 0)]
-    [string]$McpName = "RevitMCP",
-
-    [Parameter(Position = 1)]
-    [string]$McpTitle = "Revit MCP",
-
     [Parameter()]
     [string]$AppVersion = "",
 
     [Parameter()]
-    [string]$AppPublisher = "DraftCode",
-
-    [Parameter()]
-    [string]$AddInGuid = "D4A8E24E-721D-40EF-8A35-1317A3EE3691",
-
-    [Parameter()]
     [string[]]$RevitYears = @("2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026", "2027"),
-
-    [Parameter()]
-    [string]$UpdateManifestUrl = "https://github.com/DraftCodeLab/revit-mcp/releases/latest/download/update-manifest.json",
-
-    [Parameter()]
-    [string]$RepoUrl = "https://github.com/DraftCodeLab/revit-mcp",
 
     [Parameter()]
     [switch]$SkipBuild,
@@ -32,6 +14,10 @@ param (
 )
 
 $ErrorActionPreference = "Stop"
+
+$McpName = "RevitMCP"
+$McpTitle = "DraftCode Revit MCP"
+$AppPublisher = "DraftCode"
 
 $scriptRoot = $PSScriptRoot
 $distDir = Join-Path $scriptRoot "dist"
@@ -143,11 +129,7 @@ if ((Test-Path $manifestScript) -and (Test-Path $appOutDir)) {
         -AppVersion $AppVersion `
         -ChangelogPath (Join-Path $scriptRoot "CHANGELOG.md") `
         -WhatsNewDir $whatsNewDir `
-        -ConfigOutputPath $configOut `
-        -McpName $McpName `
-        -McpTitle $McpTitle `
-        -ManifestUrl $UpdateManifestUrl `
-        -RepoUrl $RepoUrl
+        -ConfigOutputPath $configOut
 }
 
 # 6. Compile Inno Setup Script
@@ -158,11 +140,7 @@ if (-not (Test-Path $outputDir)) {
 
 $isccArgs = @(
     "/Q",
-    "/DMcpName=$McpName",
-    "/DMcpTitle=$McpTitle",
     "/DAppVersion=$AppVersion",
-    "/DAppPublisher=$AppPublisher",
-    "/DAddInGuid=$AddInGuid",
     "/DDistDir=$distDir",
     "/O$outputDir",
     "/F$McpName-Setup-$AppVersion",
@@ -177,18 +155,14 @@ if ($LASTEXITCODE -ne 0) {
 
 $outputExe = Join-Path $outputDir "$McpName-Setup-$AppVersion.exe"
 if (Test-Path $outputExe) {
-    if ((Test-Path $manifestScript) -and -not [string]::IsNullOrWhiteSpace($UpdateManifestUrl)) {
+    if (Test-Path $manifestScript) {
         $manifestOut = Join-Path $outputDir "update-manifest.json"
         & $manifestScript `
             -AppVersion $AppVersion `
             -ChangelogPath (Join-Path $scriptRoot "CHANGELOG.md") `
             -WhatsNewDir $whatsNewDir `
             -InstallerPath $outputExe `
-            -ManifestOutputPath $manifestOut `
-            -McpName $McpName `
-            -McpTitle $McpTitle `
-            -ManifestUrl $UpdateManifestUrl `
-            -RepoUrl $RepoUrl
+            -ManifestOutputPath $manifestOut
     }
 
     $sizeMb = [math]::Round(((Get-Item $outputExe).Length / 1MB), 2)

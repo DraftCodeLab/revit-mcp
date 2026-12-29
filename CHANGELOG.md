@@ -2,6 +2,27 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [5.0.0] - 2026-12-29
+
+### Changed
+- **License change (MIT → GNU AGPL-3.0 + commercial licensing)** — switched project license to **GNU Affero General Public License v3.0 (AGPL-3.0)** with a commercial licensing option (`@draftcodelab`). Personal and internal use by engineers and design firms (including commercial projects) remains free.
+- **Major codebase refactoring (Code Quality Audit, Stages A–E)** — extracted `RevitMCP.Scripting` into a standalone project, reorganized `Shared`/`Plugin`/`Cli`/`App` into domain folders, decomposed all oversized handlers/stores/viewmodels (0 files over 1,000 LOC), replaced bare `catch` blocks with `ExceptionTrace`, and unified IPC command adapters and config codecs.
+- **Discovery & `describe_tool` improvements** — added tool groups, raw-API guidance, and capped full untruncated schema responses at 5 tools per call.
+
+### Added
+- **Unified model export (`export_model`)** — export views, sheets, and 3D models to **PDF, DWG, DXF, IFC, and NWC** with configurable export options, view sets, and file naming.
+- **Project & shared parameters (`manage_project_parameters`)** — inspect shared parameter files (read-only) and create/update/remove project parameter category bindings across Revit 2019–2027.
+- **Documentation & detailing suite (`manage_tags`, `manage_annotations`, `manage_sheets`)** — place and audit element tags (calibrated shelf and straight leaders, `TagText` readback, read-only blank-tag warnings), create 2D annotations (detail lines, paper-space text notes, arc revision clouds, filled regions), and manage sheets/viewports in batches with `workAreaMm` layout support.
+- **3D views, Visibility/Graphics & 3D dimensioning** — added `create_3d_view` / `set_3d_view` (SectionBox, camera presets, lock) and view Visibility/Graphics (VV, including `RevitLinkType`) in `visual_override`, plus `ViewType.ThreeD` support with `SketchPlane` and tag-unlock guards in `manage_dimensions`.
+- **Family geometry & testing (`manage_family_geometry`, Lookup Tables, `flex_test`)** — create and modify 3D forms in the Family Editor and manage Lookup Tables and parameter flex testing in `family_parameters`.
+- **SQLite Model DB warnings & v5 annotation catalogs** — added `includeWarnings` (`warnings`, `warning_elements`, `v_warnings`), v5 annotation catalogs, and read-only `PRAGMA table_info` support in `query_sql`.
+
+### Fixed
+- **Worksharing & Revit.ini path handling** — `inspect_model_file` / `manage_documents` now read `ProjectPath` from `Revit.ini`, reuse already-open local copies, and expose `worksharingRole`.
+- **Transaction & failure safety** — added ambient `SmartFailuresScope` and an `execute_csharp` transaction conflict guard.
+- **Revit 2025 SQLite & catalog fixes** — fixed `Int64` `BuiltInCategory` `Enum.IsDefined` handling in `sync_db`, fixed `FamilySymbol` catalog resolution, and improved tag fallback behavior.
+- **Test stability** — eliminated race conditions and tight timeouts in `TimeoutResilienceTests` and expanded unit test coverage to 489 tests.
+
 ## [4.0.3] - 2026-12-24
 
 ### Changed

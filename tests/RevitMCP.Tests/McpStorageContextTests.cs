@@ -51,14 +51,14 @@ namespace RevitMCP.Tests
         [Fact]
         public void ChangingMcpName_UpdatesAllPathsAndPipes()
         {
-            McpStorageContext.McpName = "BimCore";
+            McpStorageContext.McpName = "TestApp";
 
-            Assert.Equal("BimCore", McpStorageContext.McpName);
-            Assert.Equal("BimCore-", McpStorageContext.PipePrefix);
+            Assert.Equal("TestApp", McpStorageContext.McpName);
+            Assert.Equal("TestApp-", McpStorageContext.PipePrefix);
 
             string expectedRoot = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "BimCore");
+                "TestApp");
 
             Assert.Equal(expectedRoot, McpStorageContext.RootDirectory);
             Assert.Equal(Path.Combine(expectedRoot, "data", "sessions"), McpStorageContext.SessionsDirectory);
@@ -66,7 +66,7 @@ namespace RevitMCP.Tests
 
             // NamedPipeUtils should automatically reflect new prefix
             string pipeName = NamedPipeUtils.GetPipeName("2022", 12345);
-            Assert.Equal("BimCore-2022-12345", pipeName);
+            Assert.Equal("TestApp-2022-12345", pipeName);
 
             // Subsystem directory helpers should reflect the change
             Assert.Equal(McpStorageContext.SessionsDirectory, SessionRegistry.GetSessionsDirectory());

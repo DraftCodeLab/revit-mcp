@@ -113,11 +113,11 @@ RevitMCP.Cli.exe query_sql --sql "SELECT category, COUNT(*) FROM elements GROUP 
 ### Tool profiles: Code Mode (default) vs Full
 
 Starting with **2.0.0**, `RevitMCP.Cli` defaults to **Code Mode (`code`)**:
-- **`code` (default):** exposes **21 tools** in `tools/list` (`sync_db`, `query_sql`, `stage_sql`, `apply_changes`, `execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, instance tools, `manage_dialogs`, job tools `get_job_status`/`cancel_job`, and knowledge tools). The 14 individual model tools stay hidden from `tools/list` and are called inside `execute_csharp` via the in-script `Tools.*` facade (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), with full schema/DTO inspection via `describe_tool`.
-- **`full` (classic mode):** advertises all **35 tools** individually in `tools/list`.
+- **`code` (default):** exposes **21 tools** in `tools/list` (`sync_db`, `query_sql`, `stage_sql`, `apply_changes`, `execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, instance tools, `manage_dialogs`, job tools `get_job_status`/`cancel_job`, and knowledge tools). The remaining **20 model, documentation, family, parameter, export, and analysis tools** stay hidden from `tools/list` and are called inside `execute_csharp` via the in-script `Tools.*` facade (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), with full schema/DTO inspection via `describe_tool`.
+- **`full` (classic mode):** advertises all **41 tools** individually in `tools/list`.
 
 ```powershell
-# Switch permanently (%LocalAppData%\RevitMCP\settings.json)
+# Switch permanently (%LocalAppData%\RevitMCP\data\settings.json)
 RevitMCP.Cli.exe --set-profile full
 RevitMCP.Cli.exe --set-profile code
 
@@ -141,13 +141,15 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 | **Several Revit instances** | **Yes**, pooled per-pipe clients routed by PID; a busy Revit never blocks another instance |
 | **Timeout, busy & dialog resilience** | **2-phase dispatch** (`acquireTimeout` 5s → fast `RevitUiBusy`), honest `Starting`/`Busy`/`ModalActive`/`Processing` states, auto-promotion >25s to background jobs (`get_job_status`/`cancel_job`), and out-of-process **`manage_dialogs`** inspection/dismissal with dangerous-button guards |
 | **Model versions & worksharing** | **`inspect_model_file`** reads the `.rvt`/`.rfa` release and worksharing role (`central`/`local`) without Revit; **`launch_revit`** starts the required release; **`manage_documents`** blocks accidental upgrades and direct central opens (`createLocal: true` supported) |
-| **SQLite Read-Model & Staged Apply (3.0)** | Out-of-process SQLite snapshot (`sync_db` / `query_sql`) with linked RVT, views/sheets, geometry/rooms & relations extensions, smart `up_to_date` / `DocumentChanged` delta sync, and safe SQL-staged parameter/type/delete writes (`stage_sql` → `apply_changes`) with `v_staged_diff`, `dryRun`, worksharing checkout guards & auto-batching |
-| **Free-form code & Code Mode** | **Full `IRevitScriptContext` + `Tools.*` facade**: pass inline `code` (auto-saved to `%TEMP%\RevitMCP\scripts` with auto-cleanup) or `scriptPath`, with exact `#line` / Portable PDB diagnostics, `WithTransactionGroup`, and `toolCalls[]` tracing |
-| **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8), SHA-256 delegate cache (net48), no leak between calls |
+| **SQLite Read-Model & Staged Apply (3.0)** | Out-of-process SQLite snapshot (`sync_db` / `query_sql`) with linked RVT, views/sheets, geometry/rooms, relations, warnings (`includeWarnings`), and v5 annotation catalogs, smart `up_to_date` / `DocumentChanged` delta sync, and safe SQL-staged parameter/type/delete writes (`stage_sql` → `apply_changes`) with `v_staged_diff`, `dryRun`, worksharing checkout guards & auto-batching |
+| **Free-form code & Code Mode** | **Full `IRevitScriptContext` + `Tools.*` facade**: pass inline `code` (auto-saved to `%LocalAppData%\RevitMCP\cache\scripts` with auto-cleanup) or `scriptPath`, with exact `#line` / Portable PDB diagnostics, `WithTransactionGroup`, and `toolCalls[]` tracing |
+| **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8) in dedicated `RevitMCP.Scripting`, SHA-256 delegate cache (net48), no leak between calls |
 | **Desktop & tray UI** | **Standalone `Revit MCP` app (Avalonia 11, Material dark theme)**: live per-project activity feed with safe element selection in Revit, 1-click setup for 10 AI clients, updates & changelog, settings (RU / EN) |
 | **Direct CLI mode** | Call any tool straight from the terminal (`RevitMCP.Cli.exe tools`, `<tool> --help`, `--param`/`--json`) with zero MCP context overhead |
 | **Structural & modeling** | Walls, slabs with openings, beams, columns, area reinforcement and rebar in millimetres |
-| **Dimensioning** | **`manage_dimensions`**: linear and chain dimensions, batch dimensioning, spot elevations, 2D overlap detection and `autoStagger` |
+| **Documentation & views** | **`manage_dimensions`** (2D & 3D views, chains, spot elevations, `autoStagger`), **`manage_tags`** (shelf & straight leaders), **`manage_annotations`** (detail lines, text, revision clouds, filled regions), **`manage_sheets`** (sheets & viewports), and 3D views / VV in **`visual_override`** |
+| **Families & project parameters** | **`inspect_family`**, **`family_parameters`** (formulas, Lookup Tables, `flex_test`), **`manage_family_geometry`** (3D forms in Family Editor), and **`manage_project_parameters`** (read-only shared parameter files & bindings, Revit 2019–2027) |
+| **Model export** | **`export_model`**: unified export of views, sheets, and 3D models to **PDF, DWG, DXF, IFC, and NWC**; plus `export_view_image`, `export_view_dxf` (with element map), and `export_schedule` |
 | **Agent memory** | Self-improving Markdown knowledge base with automatic recall in `execute_csharp`, duplicate/conflict gates, outcome feedback and consolidation |
 | **API introspection** | **`revit_api_lookup`**: real signatures, overloads, `[Obsolete]` flags, enum values and documented exceptions of the running Revit version; deterministic failure diagnosis in `execute_csharp` |
 | **Auto-updates** | Background checks (Task Scheduler + tray app), native Windows Toast notifications, optional automatic install after Revit closes, visible download progress, SHA-256 verification, cached-installer self-repair and multi-version changelog |
@@ -155,12 +157,12 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 
 ---
 
-## MCP tools (35 registered; 21 shown in default `code` profile, all 35 in `full`)
+## MCP tools (41 registered; 21 shown in default `code` profile, all 41 in `full`)
 
 | Tool | Purpose |
 | :--- | :--- |
-| `sync_db` | Export the active Revit model (and optional RVT links, views/sheets, geometry/rooms, relations) into local SQLite (`model.db`) with instant `up_to_date` freshness check and `DocumentChanged` delta sync |
-| `query_sql` | Run read-only `SELECT` / `WITH` queries over `model.db` and `v_staged_diff` (`elements`, `param_defs`, `parameters`, `v_element_params`, `v_sheet_views`, `geometry`, `spatial_elements`, `element_relations`) |
+| `sync_db` | Export the active Revit model (and optional RVT links, views/sheets, geometry/rooms, relations, warnings via `includeWarnings`, and annotation catalogs) into local SQLite (`model.db`) with instant `up_to_date` freshness check and `DocumentChanged` delta sync |
+| `query_sql` | Run read-only `SELECT` / `WITH` queries over `model.db` and `v_staged_diff` (`elements`, `param_defs`, `parameters`, `v_element_params`, `v_sheet_views`, `geometry`, `spatial_elements`, `element_relations`, `warnings`, `v_warnings`) |
 | `stage_sql` | Stage mass parameter edits, type changes, or element deletions into `staging.db` (`staged_*`) while reading `model.db` read-only |
 | `apply_changes` | Apply pending `staging.db` changes to Revit in strict order (`types` → `params` → `deletes`) with unit conversion, worksharing checkout guards, `dryRun`, `atomic`/`best_effort`, auto-batching, and single Undo |
 | `ping` | Non-blocking connectivity, UI readiness state (`Ready`/`Starting`/`Busy`/`ModalActive`/`Processing`), `busyReason` and `lastIdlingUtc` check |
@@ -171,29 +173,35 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 | `select_revit_instance` | Switch the active process (or pass `processId` per call) |
 | `inspect_model_file` | Revit release and worksharing role (`non_workshared`/`central`/`local`, `centralModelPath`) read from `.rvt`/`.rfa`/`.rte`/`.rft` headers without Revit, plus installed/running releases and opening recommendation |
 | `launch_revit` | Start an installed Revit release and wait for its MCP session; returns the processId to open the model in the right version |
-| `describe_tool` | Full description, input schema, and `csharpFacade` (`Tools.*` signature, examples, reflected request/result DTO shapes) of one or more tools |
-| `execute_csharp` | Compile and run C# through Roslyn (inline `code` auto-saved to `%TEMP%\RevitMCP\scripts` or file via `scriptPath`) with Revit API, `Tools.*` facade, exact `#line`/PDB diagnostics, `dryRun` (`changes[]` + `measurements[]`), `toolCalls[]` trace and MCP `image` blocks |
+| `describe_tool` | Full description, input schema, and `csharpFacade` (`Tools.*` signature, examples, reflected request/result DTO shapes) of one, several (up to 5 untruncated), or a group of tools |
+| `execute_csharp` | Compile and run C# through Roslyn (inline `code` auto-saved to `%LocalAppData%\RevitMCP\cache\scripts` or file via `scriptPath`) with Revit API, `Tools.*` facade, transaction conflict guard, exact `#line`/PDB diagnostics, `dryRun` (`changes[]` + `measurements[]`), `toolCalls[]` trace and MCP `image` blocks |
 | `revit_api_lookup` | Reflect the running Revit API: real signatures, overloads, `[Obsolete]`, enum values and XML-documented exceptions |
 | `inspect_schema` | Categories, families, types, document parameters |
 | `inspect_family` | Family Editor snapshot: parameters (reporting, formula, shared GUID), types, dimensions with resolved references, adaptive points, reference lines, forms |
-| `family_parameters` | Batch add/update/rename/remove/copy of family parameters and formulas: shared parameters, per-type values, unit conversion, `dryRun`, all-or-nothing rollback |
+| `family_parameters` | Batch add/update/rename/remove/copy of family parameters and formulas, Lookup Tables, and `flex_test`: shared parameters, per-type values, unit conversion, `dryRun`, all-or-nothing rollback |
+| `manage_family_geometry` | Create and modify 3D geometry in the Family Editor (extrusions, revolves, sweeps, blends, void forms, and reference plane alignment) |
 | `query_elements` | Select elements by category and AABB (mm) |
 | `record_lesson` | Store a rule or lesson in the knowledge base |
 | `recall_knowledge` | Retrieve the rules that apply to a task or an error; `rawSearch=true` does an unranked audit search over all lessons (including archived) |
 | `knowledge_health` | Duplicates, conflicts, stale and project-bound entries, uncovered errors |
 | `consolidate_knowledge` | Merge duplicates, confirm proven rules, archive dead drafts (dry run by default) |
 | `manage_parameters` | Batch read/write parameters with unit conversion |
+| `manage_project_parameters` | Inspect shared parameter files (read-only), create/update/remove project parameters and shared parameter category bindings (Revit 2019–2027) |
 | `export_schedule` | View schedules, rebar schedules and room lists as JSON |
 | `manage_documents` | list / open / new_project / new_family / edit_family / activate / save / save_as / close / sync_with_central; target a non-active document by title; open loadable families from a project (`edit_family`); `open` refuses version upgrades without `allowUpgrade=true` and direct central opens without `createLocal=true` / `detachMode` / `allowDirectCentralOpen=true` |
+| `export_model` | Unified export of views, sheets, and 3D models to **PDF, DWG, DXF, IFC, and NWC** with view sets, export options, and custom file naming |
 | `export_view_image` | Export a view (or a crop window / element-framed region) to Base64 PNG/JPEG for vision models |
 | `export_view_dxf` | Export a view or sheet (optionally cropped) to an ASCII DXF file in mm for lossless 2D analysis; returns the file path plus an element-map sidecar (`<dxfName>.elements.json`) linking each DXF entity to its Revit `elementId`/`typeId`/`categoryId` |
 | `transform_elements` | move / rotate / copy / delete with offsets in mm and degrees |
 | `create_elements` | Walls, levels, grids, families, rooms, lines; slabs with openings, beams, columns, `area_reinforcement`, `rebar` |
-| `manage_dimensions` | Linear/chain/aligned dimensions, batch dimensioning, spot elevations, CurtainWall mullions & vertical corner edges (`source: "edge"`), overlap detection and auto-stagger |
+| `manage_dimensions` | Linear/chain/aligned dimensions (including 3D views with `SketchPlane`), batch dimensioning, spot elevations, CurtainWall mullions & vertical corner edges (`source: "edge"`), overlap detection and auto-stagger |
+| `manage_tags` | Place, move, and audit element tags (shelf and straight leaders, `TagText` readback, and blank-tag warnings) |
+| `manage_annotations` | 2D annotations on views and sheets: detail lines, paper-space text notes, revision clouds (with arc curves), and filled regions |
+| `manage_sheets` | Create and manage sheets, batch viewport placement and alignment, `workAreaMm` calculation, and titleblock parameters |
 | `check_intersections` | 3D solid clashes via `ElementIntersectsElementFilter` with AABB fallback, intersection volume |
 | `manage_selection` | Read and set the Revit UI selection |
 | `inspect_element_geometry` | Analytical geometry in mm: contours, openings, thicknesses, centroid |
-| `visual_override` | Transparency, colours, isolate/hide, 3D Solid mode for rebar |
+| `visual_override` | Transparency, colours, isolate/hide, 3D Solid mode for rebar, view Visibility/Graphics (VV, including `RevitLinkType`), and 3D view creation/configuration (`create_3d_view`/`set_3d_view`, `SectionBox`, camera presets, lock) |
 
 Resources: `revit://sessions`, `revit://knowledge/rules`.
 
@@ -221,7 +229,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 4.0.1
+.\build-installer.ps1 -AppVersion 5.0.0
 ```
 
 ### Supported Revit versions
@@ -253,9 +261,10 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 ├── scripts/                   # Release manifest generator
 ├── docs/
 └── src/
-    ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTOs, Roslyn engine
+    ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTOs, formulas, knowledge, API introspection
+    ├── RevitMCP.Scripting/    # Isolated Roslyn scripting engine
     ├── RevitMCP.Plugin/       # Headless Revit add-in: Named Pipe server, model operations, ribbon launcher
-    ├── RevitMCP.Cli/          # MCP stdio server + direct CLI tool runner
+    ├── RevitMCP.Cli/          # MCP stdio server, SQLite Model DB, and direct CLI tool runner
     └── RevitMCP.App/          # Standalone desktop & tray app (Avalonia 11): activity, AI apps, updates, settings
 ```
 
@@ -267,14 +276,18 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 | `%LocalAppData%\RevitMCP\bin\<year>\` | plugin assemblies |
 | `%LocalAppData%\RevitMCP\bin\cli\` | `RevitMCP.Cli.exe` |
 | `%LocalAppData%\RevitMCP\bin\app\` | `RevitMCP.App.exe` and `update-config.json` |
-| `%LocalAppData%\RevitMCP\activity.jsonl` | cross-process agent activity history |
-| `%LocalAppData%\RevitMCP\knowledge\` | agent knowledge base (Markdown) |
-| `%LocalAppData%\RevitMCP\sessions\` | files of active Revit sessions |
-| `%LocalAppData%\RevitMCP\update-state.json` | update check cache and applied release history |
-| `%LocalAppData%\RevitMCP\pending-install.json` | marker of an unfinished install, used for self-repair |
-| `%LocalAppData%\RevitMCP\updates\` | verified installer cache (kept until the new version is confirmed) |
-| `%LocalAppData%\RevitMCP\logs\updater.log` | updater check, task registration and repair log |
-| `%TEMP%\RevitMCP\scripts\` | auto-saved `execute_csharp` scratch `.cs` files (auto-cleaned after 7 days / max 50 files) |
+| `%LocalAppData%\RevitMCP\data\settings.json` | tool profile, UI language, and auto-update preferences |
+| `%LocalAppData%\RevitMCP\data\activity.jsonl` | cross-process agent activity history |
+| `%LocalAppData%\RevitMCP\data\knowledge\` | agent knowledge base (Markdown) |
+| `%LocalAppData%\RevitMCP\data\sessions\` | files of active Revit sessions |
+| `%LocalAppData%\RevitMCP\data\update-state.json` | update check cache and applied release history |
+| `%LocalAppData%\RevitMCP\data\pending-install.json` | marker of an unfinished install, used for self-repair |
+| `%LocalAppData%\RevitMCP\data\logs\` | updater check, task registration, and repair logs |
+| `%LocalAppData%\RevitMCP\cache\db\` | local SQLite model snapshots (`model.db`, `staging.db`) |
+| `%LocalAppData%\RevitMCP\cache\scripts\` | auto-saved `execute_csharp` scratch `.cs` files (auto-cleaned after 7 days / max 50 files) |
+| `%LocalAppData%\RevitMCP\cache\outputs\` | oversized MCP outputs (>32 KB) with automatic cleanup |
+| `%LocalAppData%\RevitMCP\cache\exports\` | temporary DXF and view image exports |
+| `%LocalAppData%\RevitMCP\cache\updates\` | verified installer cache (kept until the new version is confirmed) |
 
 ---
 
