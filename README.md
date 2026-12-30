@@ -83,7 +83,7 @@ Most clients expand `%LOCALAPPDATA%` in the `command` field. If yours does not, 
 | Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` |
 | Claude Code | `%USERPROFILE%\.claude.json` or `claude mcp add Revit-MCP -- <path to exe>` |
 | Cursor | `%USERPROFILE%\.cursor\mcp.json` |
-| Antigravity | `%USERPROFILE%\.gemini\antigravity\mcp_config.json` |
+| Antigravity | `%USERPROFILE%\.gemini\config\mcp_config.json` (legacy IDE 1.x fallback: `%USERPROFILE%\.gemini\antigravity\mcp_config.json`) |
 | Windsurf | `%USERPROFILE%\.codeium\windsurf\mcp_config.json` |
 | Gemini CLI | `%USERPROFILE%\.gemini\settings.json` |
 | VS Code (Copilot) | `%APPDATA%\Code\User\mcp.json` (key `servers`) |
@@ -229,7 +229,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 5.0.0
+.\build-installer.ps1 -AppVersion 5.0.1
 ```
 
 ### Supported Revit versions
