@@ -173,5 +173,62 @@ namespace RevitMCP.Tests
             Assert.Contains("snapcompact-settings", afterDisc);
             Assert.DoesNotContain(_fakeCliPath, afterDisc);
         }
+
+        [Fact]
+        public void Antigravity_UsesModernConfigPathWhenPresent_EvenIfLegacyExists()
+        {
+            string v2Dir = Path.Combine(_env.UserProfile, ".gemini", "config");
+            string v1Dir = Path.Combine(_env.UserProfile, ".gemini", "antigravity");
+            Directory.CreateDirectory(v2Dir);
+            Directory.CreateDirectory(v1Dir);
+
+            string v2Config = Path.Combine(v2Dir, "mcp_config.json");
+            string v1Config = Path.Combine(v1Dir, "mcp_config.json");
+            File.WriteAllText(v1Config, "{\"mcpServers\":{\"Revit-MCP\":{\"command\":\"old.exe\"}}}");
+
+            var agy = _registrar.GetSupportedClients().Single(c => c.Id == "antigravity");
+            Assert.Equal(v2Config, agy.ConfigPath);
+            Assert.Equal(AiClientStatus.NotConnected, _registrar.Detect(agy).Status);
+
+            var res = _registrar.Connect("antigravity", _fakeCliPath);
+            Assert.True(res.Success, res.ErrorMessage);
+            Assert.Equal(v2Config, res.ConfigPath);
+            Assert.Equal(AiClientStatus.Connected, _registrar.Detect(agy).Status);
+
+            var json = JsonNode.Parse(File.ReadAllText(v2Config)) as JsonObject;
+            Assert.Equal(_fakeCliPath, json?["mcpServers"]?["Revit-MCP"]?["command"]?.GetValue<string>());
+        }
+
+        [Fact]
+        public void Antigravity_FallsBackToLegacyPath_WhenOnlyV1DirectoryExists()
+        {
+            string v1Dir = Path.Combine(_env.UserProfile, ".gemini", "antigravity");
+            Directory.CreateDirectory(v1Dir);
+            string v1Config = Path.Combine(v1Dir, "mcp_config.json");
+
+            var agy = _registrar.GetSupportedClients().Single(c => c.Id == "antigravity");
+            Assert.Equal(v1Config, agy.ConfigPath);
+            Assert.Equal(AiClientStatus.NotConnected, _registrar.Detect(agy).Status);
+
+            var res = _registrar.Connect("antigravity", _fakeCliPath);
+            Assert.True(res.Success, res.ErrorMessage);
+            Assert.Equal(v1Config, res.ConfigPath);
+            Assert.Equal(AiClientStatus.Connected, _registrar.Detect(agy).Status);
+        }
+
+        [Fact]
+        public void Antigravity_ReportsNotInstalledAndDefaultsToModernPath_WhenNeitherExists()
+        {
+            // Having ~/.gemini/settings.json (Gemini CLI) must not falsely mark Antigravity installed.
+            string geminiDir = Path.Combine(_env.UserProfile, ".gemini");
+            Directory.CreateDirectory(geminiDir);
+            File.WriteAllText(Path.Combine(geminiDir, "settings.json"), "{}");
+
+            string expectedV2 = Path.Combine(geminiDir, "config", "mcp_config.json");
+            var agy = _registrar.GetSupportedClients().Single(c => c.Id == "antigravity");
+
+            Assert.Equal(expectedV2, agy.ConfigPath);
+            Assert.Equal(AiClientStatus.NotInstalled, _registrar.Detect(agy).Status);
+        }
     }
 }
