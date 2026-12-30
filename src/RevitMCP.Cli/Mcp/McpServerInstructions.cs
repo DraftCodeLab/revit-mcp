@@ -85,9 +85,13 @@ namespace RevitMCP.Cli.Mcp
             "Pass processId on any tool call to target one Revit process for that call; select_revit_instance remains the " +
             "sticky default when several instances run.\n" +
             "manage_documents can activate an already-open document (action 'activate'), close, save or synchronize a " +
-            "specific document by documentTitle, and open with activate=true. Opening a file that is already open " +
-            "activates it instead of reopening it.\n" +
-            "Before opening a model, call inspect_model_file with its path: it reports the Revit release the file was " +
+            "specific document by documentTitle, and open with activate=true. Opening a file that is already open in " +
+            "ANY running Revit instance (matched by file path, or by central model path for workshared local copies/central models) " +
+            "is REFUSED with DOCUMENT_ALREADY_OPEN — never reopen an already-open document in another Revit instance, as a detached copy, " +
+            "or as a second local copy; switch to the instance where it is open (processId / select_revit_instance), activate it if needed, " +
+            "and work directly in that open document.\n" +
+            "Before opening a model, call inspect_model_file with its path: it checks whether the file (or a local copy of its central model) " +
+            "is already open in any running Revit (recommendation 'already_open' with exact processId and documentTitle), reports the Revit release the file was " +
             "saved in, worksharing metadata (workshared, worksharingRole: 'non_workshared'/'central'/'local', centralModelPath), " +
             "the installed and running releases, and the recommended step. Open the model in the release it " +
             "was saved in: pass the matching processId to manage_documents action 'open' when that release runs, or " +
@@ -96,9 +100,9 @@ namespace RevitMCP.Cli.Mcp
             "elsewhere.\n" +
             "Workshared models: if a workshared LOCAL copy (worksharingRole='local') is ALREADY open in Revit, work, edit, and 'save' directly in that open document — " +
             "NEVER reopen the central model or create another local copy. The ONLY restriction in a local copy is: never call 'sync_with_central' unless the user explicitly asks to synchronize. " +
-            "When opening a workshared CENTRAL model that is not yet open as a local copy, never open it directly unless the user explicitly asked for it " +
+            "When opening a workshared CENTRAL model that is not yet open as a local copy in any Revit instance, never open it directly unless the user explicitly asked for it " +
             "(manage_documents 'open' refuses direct central open by default with CENTRAL_MODEL_REQUIRES_MODE). " +
-            "Instead, pass createLocal=true (saves automatically to Revit's configured local files directory from Revit.ini, and reuses an already-open local copy if present), or detachMode " +
+            "Instead, pass createLocal=true (saves automatically to Revit's configured local files directory from Revit.ini), or detachMode " +
             "('preserve_worksets'/'discard_worksets') for isolated work. In a local copy, 'save' saves only the local file, whereas 'sync_with_central' pushes changes to central and relinquishes borrowed elements.\n" +
             "Upgrading a model to a newer Revit is a last resort, not a convenience: it rewrites the file format and " +
             "cannot be undone once the model is saved, and it locks out colleagues on the older release. Only upgrade " +

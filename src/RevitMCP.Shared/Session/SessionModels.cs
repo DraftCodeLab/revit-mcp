@@ -37,6 +37,9 @@ namespace RevitMCP.Shared.Session
         [JsonPropertyName("isDocumentOpen")]
         public bool IsDocumentOpen { get; set; }
 
+        [JsonPropertyName("openDocuments")]
+        public List<SessionOpenDocumentInfo> OpenDocuments { get; set; } = new List<SessionOpenDocumentInfo>();
+
         [JsonPropertyName("uiState")]
         public string UiState { get; set; } = RevitUiStates.Ready;
 

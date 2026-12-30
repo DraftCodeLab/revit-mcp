@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using Autodesk.Revit.DB;
@@ -8,6 +9,7 @@ using RevitMCP.Shared;
 using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Diagnostics;
 using RevitMCP.Shared.ModelFiles;
+using RevitMCP.Shared.Session;
 
 namespace RevitMCP.Plugin.Commands
 {
@@ -45,55 +47,37 @@ namespace RevitMCP.Plugin.Commands
                 return;
             }
 
-            if (!createLocal)
-            {
-                Document? alreadyOpen = app.Application.Documents.Cast<Document>()
-                    .FirstOrDefault(d => !d.IsLinked && DocumentInspectAndCloseService.PathMatches(d, fullPath));
-                if (alreadyOpen != null)
-                {
-                    if (activate && !DocumentInspectAndCloseService.TryActivateDocument(app, alreadyOpen, out string? activationError))
-                    {
-                        result.Success = false;
-                        result.ErrorCode = "ACTIVATION_FAILED";
-                        result.Message = $"Document '{alreadyOpen.Title}' is already open but could not be activated: {activationError}";
-                        return;
-                    }
-
-                    bool isActive = DocumentInspectAndCloseService.SameDocument(alreadyOpen, app.ActiveUIDocument?.Document);
-                    result.ActiveDocument = DocumentInspectAndCloseService.ToDocumentInfo(alreadyOpen, isActive);
-                    result.Success = true;
-                    result.Message = isActive ? $"Document '{alreadyOpen.Title}' is already open and active." : $"Document '{alreadyOpen.Title}' is already open.";
-                    return;
-                }
-            }
-            else
-            {
-                Document? alreadyOpenLocal = FindOpenLocalCopyOfCentral(app, fullPath);
-                if (alreadyOpenLocal != null)
-                {
-                    if (activate && !DocumentInspectAndCloseService.TryActivateDocument(app, alreadyOpenLocal, out string? activationError))
-                    {
-                        result.Success = false;
-                        result.ErrorCode = "ACTIVATION_FAILED";
-                        result.Message = $"Local copy '{alreadyOpenLocal.Title}' is already open but could not be activated: {activationError}";
-                        return;
-                    }
-
-                    bool isActive = DocumentInspectAndCloseService.SameDocument(alreadyOpenLocal, app.ActiveUIDocument?.Document);
-                    result.ActiveDocument = DocumentInspectAndCloseService.ToDocumentInfo(alreadyOpenLocal, isActive);
-                    result.LocalCopyPath = alreadyOpenLocal.PathName;
-                    result.Success = true;
-                    result.Message = isActive
-                        ? $"Local copy '{alreadyOpenLocal.Title}' ('{alreadyOpenLocal.PathName}') of this central model is already open and active. Work and edit directly in it (use 'save' for local saves; 'sync_with_central' only when the user asks); do not create another local copy."
-                        : $"Local copy '{alreadyOpenLocal.Title}' ('{alreadyOpenLocal.PathName}') of this central model is already open. Work directly in it instead of creating another local copy.";
-                    return;
-                }
-            }
-
             string hostVersion = app.Application.VersionNumber;
             ModelFileInfo? fileInfo = RevitFileInfoReader.TryRead(fullPath, out string? versionReadError);
             result.SavedInVersion = fileInfo?.SavedInVersion;
             result.SavedInBuild = fileInfo?.Build;
+
+            int currentPid = Process.GetCurrentProcess().Id;
+
+            // Block opening a document that is already open in this Revit instance (matched by file path,
+            // or by central model path for workshared models / local copies).
+            OpenDocumentMatch? localMatch = FindMatchInCurrentInstance(app, currentPid, hostVersion, fullPath, fileInfo);
+            if (localMatch != null)
+            {
+                result.Success = false;
+                result.ErrorCode = "DOCUMENT_ALREADY_OPEN";
+                result.Message = OpenDocumentMatcher.FormatAlreadyOpenRejectionMessage(localMatch, fullPath, isSameInstance: true);
+                return;
+            }
+
+            // Block opening a document that is already open in any other running Revit instance.
+            OpenDocumentMatch? otherInstanceMatch = OpenDocumentMatcher.FindMatch(
+                SessionRegistry.GetActiveSessions(),
+                fullPath,
+                fileInfo,
+                excludeProcessId: currentPid);
+            if (otherInstanceMatch != null)
+            {
+                result.Success = false;
+                result.ErrorCode = "DOCUMENT_ALREADY_OPEN";
+                result.Message = OpenDocumentMatcher.FormatAlreadyOpenRejectionMessage(otherInstanceMatch, fullPath, isSameInstance: false);
+                return;
+            }
 
             if (!string.IsNullOrEmpty(fileInfo?.SavedInVersion))
             {
@@ -205,27 +189,47 @@ namespace RevitMCP.Plugin.Commands
                     : $"Successfully opened document '{openedDoc.Title}' in the background.");
         }
 
-        private static Document? FindOpenLocalCopyOfCentral(UIApplication app, string centralFullPath)
+        private static OpenDocumentMatch? FindMatchInCurrentInstance(
+            UIApplication app,
+            int currentPid,
+            string hostVersion,
+            string requestedFullPath,
+            ModelFileInfo? requestedFileInfo)
         {
+            Document? activeDoc = app.ActiveUIDocument?.Document;
             foreach (Document doc in app.Application.Documents)
             {
-                if (doc.IsLinked || !doc.IsWorkshared) continue;
-                bool isDetached = false;
-                try { isDetached = doc.IsDetached; } catch (Exception caughtEx) { ExceptionTrace.Log(nameof(DocumentOpenService), caughtEx); }
-                if (isDetached) continue;
-
-                ModelPath? centralMp = DocumentInspectAndCloseService.TryGetCentralModelPath(doc);
-                if (centralMp == null || centralMp.Empty) continue;
-
-                string? docCentralPath = null;
-                try { docCentralPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(centralMp); } catch (Exception caughtEx) { ExceptionTrace.Log(nameof(DocumentOpenService), caughtEx); }
-                if (string.IsNullOrWhiteSpace(docCentralPath) || !RevitFileInfoReader.PathsEqual(docCentralPath!, centralFullPath)) continue;
-
-                if (!string.IsNullOrWhiteSpace(doc.PathName) && !RevitFileInfoReader.PathsEqual(doc.PathName, docCentralPath!))
+                if (doc.IsLinked) continue;
+                bool isActive = DocumentInspectAndCloseService.SameDocument(doc, activeDoc);
+                DocumentInfo docInfo = DocumentInspectAndCloseService.ToDocumentInfo(doc, isActive);
+                var openDocInfo = new SessionOpenDocumentInfo
                 {
-                    return doc;
+                    Title = docInfo.Title,
+                    PathName = string.IsNullOrWhiteSpace(docInfo.PathName) ? null : docInfo.PathName,
+                    IsActive = docInfo.IsActive,
+                    IsWorkshared = docInfo.IsWorkshared,
+                    IsDetached = docInfo.IsDetached,
+                    WorksharingRole = docInfo.WorksharingRole,
+                    CentralModelPath = docInfo.CentralModelPath,
+                    IsFamilyDocument = docInfo.IsFamilyDocument
+                };
+
+                if (OpenDocumentMatcher.IsMatch(openDocInfo, requestedFullPath, requestedFileInfo, out string matchedBy, out string? matchedCentral))
+                {
+                    return new OpenDocumentMatch
+                    {
+                        Session = new RevitSessionInfo
+                        {
+                            ProcessId = currentPid,
+                            RevitVersion = hostVersion
+                        },
+                        Document = openDocInfo,
+                        MatchedBy = matchedBy,
+                        MatchedCentralModelPath = matchedCentral
+                    };
                 }
             }
+
             return null;
         }
 

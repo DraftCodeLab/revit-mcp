@@ -69,6 +69,11 @@ namespace RevitMCP.Plugin.Commands
                         result.Message = $"Unknown action '{request.Action}'. Supported actions: list, open, new_project, new_family, edit_family, activate, save, save_as, close, sync_with_central.";
                         break;
                 }
+
+                if (result.Success && result.Action is "open" or "new_project" or "new_family" or "edit_family" or "activate" or "save_as" or "close")
+                {
+                    RevitMcpApp.TryRefreshDocumentsFromUiThread(app);
+                }
             }
             catch (Exception ex)
             {
