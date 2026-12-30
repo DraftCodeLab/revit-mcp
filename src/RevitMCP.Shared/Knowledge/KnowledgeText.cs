@@ -134,10 +134,39 @@ namespace RevitMCP.Shared.Knowledge
             return Jaccard(Tokens(a.EffectiveRule), Tokens(b.EffectiveRule));
         }
 
+        public const int MinSymptomAlnumChars = 4;
+
+        /// <summary>
+        /// True when <paramref name="symptom"/> contains enough meaningful characters
+        /// to match an error specifically rather than matching arbitrary punctuation or glue words.
+        /// </summary>
+        public static bool IsValidSymptom(string? symptom)
+        {
+            if (string.IsNullOrWhiteSpace(symptom))
+            {
+                return false;
+            }
+
+            int alnumCount = 0;
+            foreach (char ch in symptom!)
+            {
+                if (char.IsLetterOrDigit(ch))
+                {
+                    alnumCount++;
+                    if (alnumCount >= MinSymptomAlnumChars)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>True when <paramref name="symptom"/> appears literally in the error text.</summary>
         public static bool SymptomMatches(string symptom, string? errorText)
         {
-            if (string.IsNullOrWhiteSpace(errorText) || string.IsNullOrWhiteSpace(symptom))
+            if (string.IsNullOrWhiteSpace(errorText) || !IsValidSymptom(symptom))
             {
                 return false;
             }

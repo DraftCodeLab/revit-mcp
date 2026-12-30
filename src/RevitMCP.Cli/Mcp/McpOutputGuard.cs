@@ -21,6 +21,7 @@ namespace RevitMCP.Cli.Mcp
         public const int DefaultHeadChars = 12_000;
         public const int DefaultTailChars = 4_000;
         public const int DefaultMaxFiles = 50;
+        public const long DefaultMaxTotalBytes = 50L * 1024 * 1024;
         public const string MaxCharsEnvVar = "REVIT_MCP_MAX_OUTPUT_CHARS";
 
         public static readonly TimeSpan DefaultMaxAge = TimeSpan.FromDays(3);
@@ -36,6 +37,7 @@ namespace RevitMCP.Cli.Mcp
         public int TailChars { get; }
         public TimeSpan MaxAge { get; }
         public int MaxFiles { get; }
+        public long MaxTotalBytes { get; }
 
         public McpOutputGuard(
             string? rootDirectory = null,
@@ -43,7 +45,8 @@ namespace RevitMCP.Cli.Mcp
             int? headChars = null,
             int? tailChars = null,
             TimeSpan? maxAge = null,
-            int? maxFiles = null)
+            int? maxFiles = null,
+            long? maxTotalBytes = null)
         {
             RootDirectory = string.IsNullOrWhiteSpace(rootDirectory)
                 ? GetDefaultRootDirectory()
@@ -59,6 +62,7 @@ namespace RevitMCP.Cli.Mcp
             TailChars = Math.Max(0, Math.Min(tailChars ?? defaultTail, Math.Max(0, MaxChars - HeadChars - 256)));
             MaxAge = maxAge ?? DefaultMaxAge;
             MaxFiles = maxFiles ?? DefaultMaxFiles;
+            MaxTotalBytes = maxTotalBytes ?? DefaultMaxTotalBytes;
         }
 
         public static string GetDefaultRootDirectory() =>
@@ -165,14 +169,14 @@ namespace RevitMCP.Cli.Mcp
                 _lastCleanupUtc = now;
             }
 
-            return Cleanup(MaxAge, MaxFiles, now);
+            return Cleanup(MaxAge, MaxFiles, now, MaxTotalBytes);
         }
 
         /// <summary>
         /// Deletes expired and excess .json/.txt spill files strictly inside <see cref="RootDirectory"/>.
         /// Never descends into subdirectories and never touches files outside <see cref="RootDirectory"/>.
         /// </summary>
-        public int Cleanup(TimeSpan? maxAge = null, int? maxFiles = null, DateTime? utcNow = null)
+        public int Cleanup(TimeSpan? maxAge = null, int? maxFiles = null, DateTime? utcNow = null, long? maxTotalBytes = null)
         {
             if (!Directory.Exists(RootDirectory))
             {
@@ -181,6 +185,7 @@ namespace RevitMCP.Cli.Mcp
 
             TimeSpan effectiveMaxAge = maxAge ?? MaxAge;
             int effectiveMaxFiles = Math.Max(0, maxFiles ?? MaxFiles);
+            long effectiveMaxTotalBytes = maxTotalBytes ?? MaxTotalBytes;
             DateTime now = utcNow ?? DateTime.UtcNow;
             DateTime cutoff = now - effectiveMaxAge;
 
@@ -220,11 +225,40 @@ namespace RevitMCP.Cli.Mcp
             if (remaining.Count > effectiveMaxFiles)
             {
                 int toRemove = remaining.Count - effectiveMaxFiles;
-                foreach (FileInfo oldest in remaining.OrderBy(f => f.LastWriteTimeUtc).Take(toRemove))
+                var oldestBatch = remaining.OrderBy(f => f.LastWriteTimeUtc).Take(toRemove).ToList();
+                var removedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (FileInfo oldest in oldestBatch)
                 {
                     if (TryDeleteFile(oldest))
                     {
                         deleted++;
+                        removedSet.Add(oldest.FullName);
+                    }
+                }
+                if (removedSet.Count > 0)
+                {
+                    remaining = remaining.Where(f => !removedSet.Contains(f.FullName)).ToList();
+                }
+            }
+
+            if (effectiveMaxTotalBytes > 0 && remaining.Count > 0)
+            {
+                long totalBytes = remaining.Sum(f => f.Length);
+                if (totalBytes > effectiveMaxTotalBytes)
+                {
+                    foreach (FileInfo oldest in remaining.OrderBy(f => f.LastWriteTimeUtc))
+                    {
+                        if (totalBytes <= effectiveMaxTotalBytes)
+                        {
+                            break;
+                        }
+
+                        long len = oldest.Length;
+                        if (TryDeleteFile(oldest))
+                        {
+                            deleted++;
+                            totalBytes -= len;
+                        }
                     }
                 }
             }

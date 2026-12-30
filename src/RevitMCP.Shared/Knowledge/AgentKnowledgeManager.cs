@@ -54,7 +54,7 @@ namespace RevitMCP.Shared.Knowledge
                 RevitVersions = request.RevitVersions?.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).Distinct().ToList() ?? new List<string>(),
                 Content = request.Content?.Trim() ?? string.Empty,
                 AppliesWhen = Clean(request.AppliesWhen),
-                Symptoms = Clean(request.Symptoms),
+                Symptoms = CleanSymptoms(request.Symptoms),
                 Cause = string.IsNullOrWhiteSpace(request.Cause) ? null : request.Cause!.Trim(),
                 Rule = string.IsNullOrWhiteSpace(request.Rule) ? null : request.Rule!.Trim(),
                 CodeRef = string.IsNullOrWhiteSpace(request.CodeRef) ? null : request.CodeRef!.Trim()
@@ -81,10 +81,43 @@ namespace RevitMCP.Shared.Knowledge
                     }
 
                     target.Content = AppendSection(target.Content, incoming.Category, incoming.Content, incoming.Rule);
+                    if (!string.IsNullOrWhiteSpace(incoming.Rule))
+                        target.Rule = incoming.Rule;
+                    if (!string.IsNullOrWhiteSpace(incoming.Cause))
+                        target.Cause = incoming.Cause;
+                    if (!string.IsNullOrWhiteSpace(incoming.CodeRef))
+                        target.CodeRef = incoming.CodeRef;
                     if (incoming.AppliesWhen.Count > 0)
                         target.AppliesWhen = target.AppliesWhen.Union(incoming.AppliesWhen, StringComparer.OrdinalIgnoreCase).ToList();
                     target.Symptoms = target.Symptoms.Union(incoming.Symptoms, StringComparer.OrdinalIgnoreCase).ToList();
                     target.RevitVersions = target.RevitVersions.Union(incoming.RevitVersions, StringComparer.OrdinalIgnoreCase).ToList();
+
+                    if (target.Status == KnowledgeStatus.Conflicted || (target.ConflictsWith != null && target.ConflictsWith.Count > 0))
+                    {
+                        var partnerIds = target.ConflictsWith != null
+                            ? new List<string>(target.ConflictsWith)
+                            : new List<string>();
+                        target.ConflictsWith = null;
+                        target.NeedsReview = false;
+                        target.Status = target.Successes >= 1 && target.Failures == 0
+                            ? KnowledgeStatus.Confirmed
+                            : KnowledgeStatus.Draft;
+
+                        foreach (string partnerId in partnerIds)
+                        {
+                            var partner = FindByIdUnlocked(partnerId);
+                            if (partner == null || partner.ConflictsWith == null) continue;
+                            int removed = partner.ConflictsWith.RemoveAll(id => string.Equals(id, target.Id, StringComparison.OrdinalIgnoreCase));
+                            if (removed > 0)
+                            {
+                                if (partner.ConflictsWith.Count == 0)
+                                    partner.ConflictsWith = null;
+                                partner.UpdatedAt = DateTime.UtcNow;
+                                SaveUnlocked(partner);
+                            }
+                        }
+                    }
+
                     target.UpdatedAt = DateTime.UtcNow;
                     SaveUnlocked(target);
 
@@ -126,20 +159,38 @@ namespace RevitMCP.Shared.Knowledge
                     incoming.Content = AppendSection(existingSameId.Content, incoming.Category, incoming.Content, incoming.Rule);
                     incoming.AppliesWhen = existingSameId.AppliesWhen.Union(incoming.AppliesWhen, StringComparer.OrdinalIgnoreCase).ToList();
                     incoming.Symptoms = existingSameId.Symptoms.Union(incoming.Symptoms, StringComparer.OrdinalIgnoreCase).ToList();
+                    incoming.RevitVersions = existingSameId.RevitVersions.Union(incoming.RevitVersions, StringComparer.OrdinalIgnoreCase).ToList();
+                    if (string.IsNullOrWhiteSpace(incoming.Rule)) incoming.Rule = existingSameId.Rule;
+                    if (string.IsNullOrWhiteSpace(incoming.Cause)) incoming.Cause = existingSameId.Cause;
+                    if (string.IsNullOrWhiteSpace(incoming.CodeRef)) incoming.CodeRef = existingSameId.CodeRef;
                     incoming.Supersedes = existingSameId.Supersedes;
+                    incoming.ConflictsWith = existingSameId.ConflictsWith != null
+                        ? existingSameId.ConflictsWith.Where(c => !string.Equals(c, incoming.Id, StringComparison.OrdinalIgnoreCase)).ToList()
+                        : null;
+                    if (incoming.ConflictsWith != null && incoming.ConflictsWith.Count == 0)
+                        incoming.ConflictsWith = null;
                     incoming.Hits = existingSameId.Hits;
                     incoming.Successes = existingSameId.Successes;
                     incoming.Failures = existingSameId.Failures;
                     incoming.Created = existingSameId.Created;
+                    incoming.LastUsedAt = existingSameId.LastUsedAt;
+                    incoming.Status = existingSameId.Status;
+                }
+                else
+                {
+                    incoming.Status = KnowledgeStatus.Draft;
                 }
 
                 incoming.FilePath = filePath;
-                incoming.Status = KnowledgeStatus.Draft;
                 incoming.UpdatedAt = DateTime.UtcNow;
 
-                if (similar.Count > 0 && similar[0].Score >= ConflictThreshold)
+                var externalSimilar = similar
+                    .Where(s => !string.Equals(s.Id, incoming.Id, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                if (externalSimilar.Count > 0 && externalSimilar[0].Score >= ConflictThreshold)
                 {
-                    var against = all.FirstOrDefault(e => e.Id == similar[0].Id);
+                    var against = all.FirstOrDefault(e => string.Equals(e.Id, externalSimilar[0].Id, StringComparison.OrdinalIgnoreCase));
                     bool sameRule = against != null && KnowledgeText.RuleSimilarity(incoming, against) >= ContradictionThreshold;
 
                     if (sameRule)
@@ -151,10 +202,18 @@ namespace RevitMCP.Shared.Knowledge
                     {
                         incoming.Status = KnowledgeStatus.Conflicted;
                         incoming.NeedsReview = true;
-                        incoming.ConflictsWith = similar.Where(s => s.Score >= ConflictThreshold).Select(s => s.Id).ToList();
+                        incoming.ConflictsWith = externalSimilar
+                            .Where(s => s.Score >= ConflictThreshold)
+                            .Select(s => s.Id)
+                            .Where(id => !string.Equals(id, incoming.Id, StringComparison.OrdinalIgnoreCase))
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .ToList();
                         if (against != null)
                         {
-                            against.ConflictsWith = (against.ConflictsWith ?? new List<string>()).Union(new[] { incoming.Id }).ToList();
+                            against.ConflictsWith = (against.ConflictsWith ?? new List<string>())
+                                .Union(new[] { incoming.Id }, StringComparer.OrdinalIgnoreCase)
+                                .Where(id => !string.Equals(id, against.Id, StringComparison.OrdinalIgnoreCase))
+                                .ToList();
                             against.NeedsReview = true;
                             if (against.Status != KnowledgeStatus.Archived) against.Status = KnowledgeStatus.Conflicted;
                             SaveUnlocked(against);
@@ -264,6 +323,14 @@ namespace RevitMCP.Shared.Knowledge
                 gap.Count++;
                 gap.LastSeen = DateTime.UtcNow;
                 if (string.IsNullOrWhiteSpace(gap.Sample)) gap.Sample = sample;
+                if (gaps.Count > 200)
+                {
+                    gaps = gaps
+                        .OrderByDescending(g => g.Count)
+                        .ThenByDescending(g => g.LastSeen)
+                        .Take(200)
+                        .ToList();
+                }
                 WriteGapsUnlocked(gaps);
             }
         }
@@ -416,14 +483,35 @@ namespace RevitMCP.Shared.Knowledge
             }
 
             var list = new List<KnowledgeLesson>(files.Length);
+            bool anyRepaired = false;
             foreach (var file in files)
             {
                 try
                 {
-                    var lesson = KnowledgeFileRepository.ParseLessonFile(file, _fileLock);
-                    if (lesson != null) list.Add(lesson);
+                    var lesson = KnowledgeFileRepository.ParseLessonFile(file, _fileLock, out bool wasRepaired);
+                    if (lesson != null)
+                    {
+                        if (wasRepaired)
+                        {
+                            try
+                            {
+                                KnowledgeFileRepository.Save(_storageDir, _fileLock, lesson);
+                                anyRepaired = true;
+                            }
+                            catch (Exception repairEx)
+                            {
+                                ExceptionTrace.Log("AgentKnowledgeManager.Repair", repairEx);
+                            }
+                        }
+                        list.Add(lesson);
+                    }
                 }
                 catch (Exception caughtEx) { ExceptionTrace.Log("AgentKnowledgeManager", caughtEx); }
+            }
+
+            if (anyRepaired)
+            {
+                stamp = ComputeDirectoryStamp(Directory.GetFiles(_storageDir, "*.md"));
             }
 
             _cachedLessons = list.OrderByDescending(l => l.Created, StringComparer.Ordinal).ToList();
@@ -505,6 +593,9 @@ namespace RevitMCP.Shared.Knowledge
 
         private static List<string> Clean(IEnumerable<string>? values)
             => values?.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? new List<string>();
+
+        private static List<string> CleanSymptoms(IEnumerable<string>? values)
+            => values?.Where(KnowledgeText.IsValidSymptom).Select(v => v.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? new List<string>();
 
         private static string AppendSection(string? existing, string category, string content, string? rule)
         {
