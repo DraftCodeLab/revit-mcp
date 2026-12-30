@@ -9,7 +9,9 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Emit;
+using Microsoft.CodeAnalysis.Text;
 
 #if NET8_0_OR_GREATER
 using System.Runtime.CompilerServices;
@@ -20,6 +22,9 @@ namespace RevitMCP.Shared.Scripting
 {
     public class RoslynScriptEngine
     {
+        private static readonly CSharpParseOptions ScriptParseOptions =
+            CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
+
         private static readonly ConcurrentDictionary<string, MetadataReference> _metadataReferenceCache =
             new ConcurrentDictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
 
@@ -41,6 +46,16 @@ namespace RevitMCP.Shared.Scripting
 
             try
             {
+                if (rawCode == null)
+                {
+                    throw new RoslynCompilationException("Compilation failed:\nScript code cannot be null.");
+                }
+
+                if (context == null)
+                {
+                    throw new ArgumentNullException(nameof(context));
+                }
+
                 string completeCode = PrepareSourceCode(rawCode, sourcePath);
                 object? returnValue = ExecutePreparedCode(completeCode, sourcePath, context, arguments);
 
@@ -116,41 +131,105 @@ namespace RevitMCP.Shared.Scripting
 
         private static string PrepareSourceCode(string rawCode, string? sourcePath = null)
         {
-            if (rawCode.Contains("class ") && rawCode.Contains("Run("))
+            string normalizedCode = rawCode.Length > 0 && rawCode[0] == '\uFEFF'
+                ? rawCode.Substring(1)
+                : rawCode;
+
+            SyntaxTree parsedTree = CSharpSyntaxTree.ParseText(normalizedCode, options: ScriptParseOptions);
+            CompilationUnitSyntax root = parsedTree.GetCompilationUnitRoot();
+
+            if (IsFullClassScript(root))
             {
-                return rawCode;
+                return normalizedCode;
             }
 
-            string lineLabel = string.IsNullOrWhiteSpace(sourcePath)
-                ? "script.cs"
-                : sourcePath!.Replace("\"", string.Empty);
+            string lineLabel = SanitizeLineLabel(sourcePath);
 
             var loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
             bool hasRevitApi = loadedAssemblies.Any(a => string.Equals(a.GetName().Name, "RevitAPI", StringComparison.OrdinalIgnoreCase));
             bool hasPluginContext = hasRevitApi && loadedAssemblies.Any(a => string.Equals(a.GetName().Name, "RevitMCP.Plugin", StringComparison.OrdinalIgnoreCase));
             string contextTypeName = hasPluginContext ? "IRevitScriptContext" : "IScriptExecutionContext";
 
-            var rawLines = rawCode.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
-            var customUsings = new List<(int LineNumber, string Directive)>();
-            var bodyLines = new List<string>(rawLines.Length);
+            var spansToBlank = new List<TextSpan>();
+            var defineDirectives = new List<(int LineNumber, string Text)>();
+            var globalUsings = new List<(int LineNumber, string Text)>();
+            var regularUsings = new List<(int LineNumber, string Text)>();
+            var hoistedTypes = new List<(int LineNumber, string Text)>();
 
-            for (int i = 0; i < rawLines.Length; i++)
+            // 1. Collect leading #define / #undef directives so they remain before the first token in the file.
+            int firstTokenPos = root.GetFirstToken().SpanStart;
+            foreach (SyntaxTrivia trivia in root.DescendantTrivia(descendIntoTrivia: true))
             {
-                string line = rawLines[i];
-                string trimmed = line.Trim();
-                if (trimmed.StartsWith("using ", StringComparison.Ordinal) && trimmed.EndsWith(";", StringComparison.Ordinal) && !trimmed.Contains("(") && !trimmed.Contains("="))
+                if (trivia.SpanStart > firstTokenPos)
                 {
-                    customUsings.Add((i + 1, trimmed));
-                    // Preserve 1-to-1 line numbering between the original script and Execute() body.
-                    bodyLines.Add(string.Empty);
+                    break;
                 }
-                else
+
+                if (trivia.IsKind(SyntaxKind.DefineDirectiveTrivia) || trivia.IsKind(SyntaxKind.UndefDirectiveTrivia))
                 {
-                    bodyLines.Add(line);
+                    SyntaxNode? structure = trivia.GetStructure();
+                    if (structure != null)
+                    {
+                        TextSpan span = structure.Span;
+                        int lineNumber = parsedTree.GetLineSpan(span).StartLinePosition.Line + 1;
+                        defineDirectives.Add((lineNumber, normalizedCode.Substring(span.Start, span.Length)));
+                        spansToBlank.Add(span);
+                    }
                 }
             }
 
-            var sb = new StringBuilder();
+            // 2. Collect genuine top-level using directives (aliases, static, global, multiline, with comments).
+            //    Anything inside strings, comments, or inactive #if blocks is not in root.Usings.
+            foreach (UsingDirectiveSyntax usingDirective in root.Usings)
+            {
+                TextSpan span = usingDirective.Span;
+                int lineNumber = parsedTree.GetLineSpan(span).StartLinePosition.Line + 1;
+                string directiveText = normalizedCode.Substring(span.Start, span.Length);
+
+                if (usingDirective.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+                {
+                    globalUsings.Add((lineNumber, directiveText));
+                }
+                else
+                {
+                    regularUsings.Add((lineNumber, directiveText));
+                }
+
+                spansToBlank.Add(span);
+            }
+
+            // 3. Collect top-level helper type/delegate declarations in a top-level script
+            //    (e.g. record/class/static class extension methods) so they can live in RevitMCP.Dynamic.
+            foreach (MemberDeclarationSyntax member in root.Members)
+            {
+                if (member is BaseTypeDeclarationSyntax || member is DelegateDeclarationSyntax)
+                {
+                    TextSpan span = member.Span;
+                    int lineNumber = parsedTree.GetLineSpan(span).StartLinePosition.Line + 1;
+                    hoistedTypes.Add((lineNumber, normalizedCode.Substring(span.Start, span.Length)));
+                    spansToBlank.Add(span);
+                }
+            }
+
+            string bodyCode = BlankSpansPreservingLineEndings(normalizedCode, spansToBlank);
+
+            var sb = new StringBuilder(normalizedCode.Length + 1024);
+
+            foreach (var def in defineDirectives)
+            {
+                sb.AppendLine(def.Text);
+            }
+
+            if (globalUsings.Count > 0)
+            {
+                foreach (var u in globalUsings)
+                {
+                    sb.AppendLine($"#line {u.LineNumber} \"{lineLabel}\"");
+                    sb.AppendLine(u.Text);
+                }
+                sb.AppendLine("#line default");
+            }
+
             sb.AppendLine("using System;");
             sb.AppendLine("using System.IO;");
             sb.AppendLine("using System.Linq;");
@@ -178,12 +257,12 @@ namespace RevitMCP.Shared.Scripting
                 }
             }
 
-            if (customUsings.Count > 0)
+            if (regularUsings.Count > 0)
             {
-                foreach (var u in customUsings)
+                foreach (var u in regularUsings)
                 {
                     sb.AppendLine($"#line {u.LineNumber} \"{lineLabel}\"");
-                    sb.AppendLine(u.Directive);
+                    sb.AppendLine(u.Text);
                 }
                 sb.AppendLine("#line default");
             }
@@ -224,7 +303,11 @@ namespace RevitMCP.Shared.Scripting
             sb.AppendLine("        public object? Execute()");
             sb.AppendLine("        {");
             sb.AppendLine($"#line 1 \"{lineLabel}\"");
-            sb.AppendLine(string.Join(Environment.NewLine, bodyLines));
+            sb.Append(bodyCode);
+            if (bodyCode.Length == 0 || (bodyCode[bodyCode.Length - 1] != '\n' && bodyCode[bodyCode.Length - 1] != '\r'))
+            {
+                sb.AppendLine();
+            }
             sb.AppendLine("#line default");
             sb.AppendLine("#line hidden");
             sb.AppendLine("            return null;");
@@ -239,9 +322,78 @@ namespace RevitMCP.Shared.Scripting
             sb.AppendLine("            return host.Execute();");
             sb.AppendLine("        }");
             sb.AppendLine("    }");
+
+            if (hoistedTypes.Count > 0)
+            {
+                sb.AppendLine();
+                foreach (var typeDecl in hoistedTypes)
+                {
+                    sb.AppendLine($"#line {typeDecl.LineNumber} \"{lineLabel}\"");
+                    sb.AppendLine(typeDecl.Text);
+                }
+                sb.AppendLine("#line default");
+            }
+
             sb.AppendLine("}");
 
             return sb.ToString();
+        }
+
+        private static bool IsFullClassScript(CompilationUnitSyntax root)
+        {
+            if (root.Members.OfType<GlobalStatementSyntax>().Any())
+            {
+                return false;
+            }
+
+            return root.Members.Any(m =>
+                m is BaseNamespaceDeclarationSyntax ||
+                m is BaseTypeDeclarationSyntax);
+        }
+
+        private static string SanitizeLineLabel(string? sourcePath)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath))
+            {
+                return "script.cs";
+            }
+
+            string cleaned = sourcePath!
+                .Replace("\"", string.Empty)
+                .Replace("\r", string.Empty)
+                .Replace("\n", string.Empty)
+                .Trim();
+
+            return cleaned.Length == 0 ? "script.cs" : cleaned;
+        }
+
+        /// <summary>
+        /// Replaces only the specified hoisted syntax spans with spaces while preserving every
+        /// original line ending (\r / \n) and leaving every other character (including string literals)
+        /// byte-for-byte untouched.
+        /// </summary>
+        private static string BlankSpansPreservingLineEndings(string source, List<TextSpan> spans)
+        {
+            if (spans.Count == 0 || source.Length == 0)
+            {
+                return source;
+            }
+
+            char[] chars = source.ToCharArray();
+            foreach (TextSpan span in spans)
+            {
+                int start = Math.Max(0, span.Start);
+                int end = Math.Min(chars.Length, span.End);
+                for (int i = start; i < end; i++)
+                {
+                    if (chars[i] != '\r' && chars[i] != '\n')
+                    {
+                        chars[i] = ' ';
+                    }
+                }
+            }
+
+            return new string(chars);
         }
 
         private static object? ExecutePreparedCode(
@@ -254,8 +406,8 @@ namespace RevitMCP.Shared.Scripting
             var (peBytes, pdbBytes, assemblyName) = EmitScript(sourceCode, sourcePath);
             return ExecuteInCollectibleContext(assemblyName, peBytes, pdbBytes, context, arguments);
 #else
-            MethodInfo runMethod = CompileOrGetMethod(sourceCode, sourcePath);
-            return runMethod.Invoke(null, new object?[] { context, arguments });
+            MethodInfo runMethod = CompileOrGetMethod(sourceCode, context.GetType(), sourcePath);
+            return InvokeRunMethod(runMethod, context, arguments);
 #endif
         }
 
@@ -278,8 +430,8 @@ namespace RevitMCP.Shared.Scripting
                     loadedAssembly = alc.LoadFromStream(peStream, pdbStream);
                 }
 
-                MethodInfo runMethod = ResolveRunMethod(loadedAssembly);
-                return runMethod.Invoke(null, new object?[] { context, arguments });
+                MethodInfo runMethod = ResolveRunMethod(loadedAssembly, context.GetType());
+                return InvokeRunMethod(runMethod, context, arguments);
             }
             finally
             {
@@ -287,9 +439,9 @@ namespace RevitMCP.Shared.Scripting
             }
         }
 #else
-        private static MethodInfo CompileOrGetMethod(string sourceCode, string? sourcePath = null)
+        private static MethodInfo CompileOrGetMethod(string sourceCode, Type contextType, string? sourcePath = null)
         {
-            string hash = ComputeSha256(sourceCode);
+            string hash = ComputeSha256((contextType.FullName ?? string.Empty) + "\0" + sourceCode);
             if (_cachedMethods.TryGetValue(hash, out var cachedMethod))
             {
                 return cachedMethod;
@@ -307,35 +459,153 @@ namespace RevitMCP.Shared.Scripting
                 loadedAssembly = Assembly.Load(peBytes);
             }
 
-            MethodInfo runMethod = ResolveRunMethod(loadedAssembly);
+            MethodInfo runMethod = ResolveRunMethod(loadedAssembly, contextType);
             _cachedMethods.TryAdd(hash, runMethod);
             return runMethod;
         }
 #endif
 
-        private static MethodInfo ResolveRunMethod(Assembly loadedAssembly)
+        private static MethodInfo ResolveRunMethod(Assembly loadedAssembly, Type contextType)
         {
-            Type? scriptType = loadedAssembly.GetType("RevitMCP.Dynamic.DynamicScript") ??
-                               loadedAssembly.GetTypes().FirstOrDefault(t => t.GetMethod("Run") != null);
-
-            if (scriptType == null)
+            Type? dynamicScriptType = loadedAssembly.GetType("RevitMCP.Dynamic.DynamicScript");
+            if (dynamicScriptType != null)
             {
-                throw new InvalidOperationException("Could not find class 'DynamicScript' or a class with 'Run' method.");
+                MethodInfo? dynamicRun = SelectSingleRunMethod(new[] { dynamicScriptType }, contextType);
+                if (dynamicRun != null)
+                {
+                    return dynamicRun;
+                }
             }
 
-            MethodInfo? runMethod = scriptType.GetMethod("Run", BindingFlags.Public | BindingFlags.Static);
-            if (runMethod == null)
+            Type[] allTypes = GetLoadableTypes(loadedAssembly);
+            MethodInfo? resolved = SelectSingleRunMethod(allTypes, contextType);
+            if (resolved == null)
             {
-                throw new InvalidOperationException("Could not find public static 'Run' method.");
+                throw new InvalidOperationException(
+                    "Could not find a public static 'Run' entry point matching " +
+                    "(IScriptExecutionContext context, Dictionary<string, object>? args) or (IScriptExecutionContext context).");
             }
 
-            return runMethod;
+            return resolved;
+        }
+
+        private static MethodInfo? SelectSingleRunMethod(IEnumerable<Type> types, Type contextType)
+        {
+            var twoArgMatches = new List<MethodInfo>();
+            var oneArgMatches = new List<MethodInfo>();
+
+            foreach (Type type in types)
+            {
+                if (type == null) continue;
+
+                MethodInfo[] methods;
+                try
+                {
+                    methods = type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
+                }
+                catch (Exception caughtEx)
+                {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RoslynScriptEngine", caughtEx);
+                    continue;
+                }
+
+                foreach (MethodInfo method in methods)
+                {
+                    if (!string.Equals(method.Name, "Run", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (method.IsGenericMethodDefinition || method.ContainsGenericParameters)
+                    {
+                        continue;
+                    }
+
+                    ParameterInfo[] parameters = method.GetParameters();
+                    if (parameters.Length == 2 &&
+                        IsSupportedContextParameter(parameters[0].ParameterType, contextType) &&
+                        IsSupportedArgsParameter(parameters[1].ParameterType))
+                    {
+                        twoArgMatches.Add(method);
+                    }
+                    else if (parameters.Length == 1 &&
+                             IsSupportedContextParameter(parameters[0].ParameterType, contextType))
+                    {
+                        oneArgMatches.Add(method);
+                    }
+                }
+            }
+
+            List<MethodInfo> candidates = twoArgMatches.Count > 0 ? twoArgMatches : oneArgMatches;
+            if (candidates.Count == 0)
+            {
+                return null;
+            }
+
+            if (candidates.Count == 1)
+            {
+                return candidates[0];
+            }
+
+            string candidateList = string.Join(", ", candidates.Select(FormatMethodSignature));
+            throw new InvalidOperationException(
+                $"Ambiguous script entry point: multiple matching public static 'Run' methods found ({candidateList}). " +
+                "Keep a single matching entry point or define 'RevitMCP.Dynamic.DynamicScript.Run'.");
+        }
+
+        private static bool IsSupportedContextParameter(Type paramType, Type runtimeContextType)
+        {
+            if (paramType == typeof(object))
+            {
+                return false;
+            }
+
+            return typeof(IScriptExecutionContext).IsAssignableFrom(paramType) &&
+                   paramType.IsAssignableFrom(runtimeContextType);
+        }
+
+        private static bool IsSupportedArgsParameter(Type paramType)
+        {
+            return paramType == typeof(Dictionary<string, object>) ||
+                   paramType == typeof(IDictionary<string, object>) ||
+                   paramType == typeof(IReadOnlyDictionary<string, object>);
+        }
+
+        private static object? InvokeRunMethod(
+            MethodInfo runMethod,
+            IScriptExecutionContext context,
+            Dictionary<string, object>? arguments)
+        {
+            int paramCount = runMethod.GetParameters().Length;
+            object?[] invokeArgs = paramCount == 1
+                ? new object?[] { context }
+                : new object?[] { context, arguments };
+            return runMethod.Invoke(null, invokeArgs);
+        }
+
+        private static Type[] GetLoadableTypes(Assembly assembly)
+        {
+            try
+            {
+                return assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                return ex.Types.Where(t => t != null).Cast<Type>().ToArray();
+            }
+        }
+
+        private static string FormatMethodSignature(MethodInfo method)
+        {
+            string typeName = method.DeclaringType?.FullName ?? "<global>";
+            string paramList = string.Join(", ", method.GetParameters().Select(p => p.ParameterType.Name));
+            return $"{typeName}.{method.Name}({paramList})";
         }
 
         private static (byte[] PeBytes, byte[] PdbBytes, string AssemblyName) EmitScript(string sourceCode, string? sourcePath = null)
         {
-            string treePath = string.IsNullOrWhiteSpace(sourcePath) ? "script.cs" : sourcePath!;
-            SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(sourceCode, path: treePath, encoding: Encoding.UTF8);
+            string treePath = SanitizeLineLabel(sourcePath);
+            SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(sourceCode, options: ScriptParseOptions, path: treePath, encoding: Encoding.UTF8);
             string assemblyName = $"RevitMCP_Script_{Guid.NewGuid():N}";
 
             var references = new List<MetadataReference>();
