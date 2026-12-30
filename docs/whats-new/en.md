@@ -2,6 +2,12 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [5.1.0] - 2026-12-30
+
+- **Light & dark themes in `RevitMCP.App`:** the desktop app now follows the Windows system theme by default and includes an instant **System / Light / Dark** switcher in Settings (saved across restarts).
+- **Calm engineering UI refresh & DraftCode identity:** replaced high-saturation colors and heavy shadowed cards with a flat, compact layout, unified calm brand colors (`#2E7D96` + `#CF652E`), clean sidebar icons, monospace technical metadata, and explicit `Configure manually` actions for not-installed AI clients.
+- **Already-open model guard across Revit instances:** `manage_documents(action='open')` and `launch_revit` now check all running Revit instances (matching both file paths and Worksharing central model paths) to prevent opening duplicate or detached copies of an already-open model, guiding the agent straight to the active instance or `activate` action.
+
 ## [5.0.1] - 2026-12-30
 
 - **Knowledge base reliability & automatic recovery (#53):** fixed exponential backslash growth in `.md` lesson files, trivial symptom false matches, and unbudgeted `Symptoms`/`Body` injection into LLM responses. Already-corrupted legacy lesson files and oversized `cache\outputs\` spill files are automatically repaired and compacted on startup.

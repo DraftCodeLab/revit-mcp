@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/banner.png" alt="DraftCode Revit MCP" width="100%" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/banner.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.png" />
+    <img src="assets/banner.png" alt="DraftCode Revit MCP" width="100%" />
+  </picture>
 </p>
 
 # DraftCode Revit MCP
@@ -144,7 +148,7 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 | **SQLite Read-Model & Staged Apply (3.0)** | Out-of-process SQLite snapshot (`sync_db` / `query_sql`) with linked RVT, views/sheets, geometry/rooms, relations, warnings (`includeWarnings`), and v5 annotation catalogs, smart `up_to_date` / `DocumentChanged` delta sync, and safe SQL-staged parameter/type/delete writes (`stage_sql` → `apply_changes`) with `v_staged_diff`, `dryRun`, worksharing checkout guards & auto-batching |
 | **Free-form code & Code Mode** | **Full `IRevitScriptContext` + `Tools.*` facade**: pass inline `code` (auto-saved to `%LocalAppData%\RevitMCP\cache\scripts` with auto-cleanup) or `scriptPath`, with exact `#line` / Portable PDB diagnostics, `WithTransactionGroup`, and `toolCalls[]` tracing |
 | **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8) in dedicated `RevitMCP.Scripting`, SHA-256 delegate cache (net48), no leak between calls |
-| **Desktop & tray UI** | **Standalone `Revit MCP` app (Avalonia 11, Material dark theme)**: live per-project activity feed with safe element selection in Revit, 1-click setup for 10 AI clients, updates & changelog, settings (RU / EN) |
+| **Desktop & tray UI** | **Standalone `Revit MCP` app (Avalonia 11, light & dark themes)**: follows Windows theme by default (System / Light / Dark switcher), live per-project activity feed with safe element selection in Revit, 1-click setup for 10 AI clients, updates & changelog, settings (RU / EN) |
 | **Direct CLI mode** | Call any tool straight from the terminal (`RevitMCP.Cli.exe tools`, `<tool> --help`, `--param`/`--json`) with zero MCP context overhead |
 | **Structural & modeling** | Walls, slabs with openings, beams, columns, area reinforcement and rebar in millimetres |
 | **Documentation & views** | **`manage_dimensions`** (2D & 3D views, chains, spot elevations, `autoStagger`), **`manage_tags`** (shelf & straight leaders), **`manage_annotations`** (detail lines, text, revision clouds, filled regions), **`manage_sheets`** (sheets & viewports), and 3D views / VV in **`visual_override`** |
@@ -229,7 +233,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 5.0.1
+.\build-installer.ps1 -AppVersion 5.1.0
 ```
 
 ### Supported Revit versions
