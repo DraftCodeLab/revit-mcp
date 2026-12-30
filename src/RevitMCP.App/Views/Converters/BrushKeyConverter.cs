@@ -13,11 +13,19 @@ namespace RevitMCP.App.Views.Converters
 
         public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
-            if (value is string key && !string.IsNullOrWhiteSpace(key) &&
-                Application.Current?.TryFindResource(key, out object? resource) == true &&
-                resource is IBrush brush)
+            if (value is string key && !string.IsNullOrWhiteSpace(key) && Application.Current is { } app)
             {
-                return brush;
+                if (app.TryFindResource(key, app.ActualThemeVariant, out object? themedResource) &&
+                    themedResource is IBrush themedBrush)
+                {
+                    return themedBrush;
+                }
+
+                if (app.TryFindResource(key, out object? resource) &&
+                    resource is IBrush brush)
+                {
+                    return brush;
+                }
             }
 
             return Brushes.Gray;

@@ -79,6 +79,12 @@ namespace RevitMCP.App.ViewModels
         public string SelectDisabledTip { get => _selectDisabledTip; private set => SetProperty(ref _selectDisabledTip, value); }
         public ICommand? SelectInRevitCommand { get => _selectInRevitCommand; private set => SetProperty(ref _selectInRevitCommand, value); }
 
+        public void NotifyThemeChanged()
+        {
+            OnPropertyChanged(nameof(StatusBrushKey));
+            OnPropertyChanged(nameof(StatusBgBrushKey));
+        }
+
         public void UpdateFrom(
             ActivityEvent ev,
             string lang,
@@ -224,5 +230,10 @@ namespace RevitMCP.App.ViewModels
         public bool ShowDot { get; }
         public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
         public ICommand SelectCommand { get; }
+
+        public void NotifyThemeChanged()
+        {
+            OnPropertyChanged(nameof(DotBrushKey));
+        }
     }
 }

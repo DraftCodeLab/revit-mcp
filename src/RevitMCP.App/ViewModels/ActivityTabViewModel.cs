@@ -53,6 +53,12 @@ namespace RevitMCP.App.ViewModels
         public ObservableCollection<ActivityItemViewModel> FilteredItems { get; } = new();
         public ObservableCollection<ProjectFilterItemViewModel> ProjectItems { get; } = new();
 
+        public void NotifyThemeChanged()
+        {
+            foreach (ActivityItemViewModel item in FilteredItems) item.NotifyThemeChanged();
+            foreach (ProjectFilterItemViewModel project in ProjectItems) project.NotifyThemeChanged();
+        }
+
         public ICommand SetFilterCommand { get; }
         public ICommand ClearCommand { get; }
 

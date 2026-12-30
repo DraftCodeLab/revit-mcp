@@ -92,6 +92,12 @@ namespace RevitMCP.App.ViewModels
             IsSnackbarVisible = true;
         }
 
+        public void NotifyThemeChanged()
+        {
+            OnPropertyChanged(nameof(RevitStatusBrushKey));
+            Activity.NotifyThemeChanged();
+        }
+
         public void UpdateSessionStatus(int sessionCount, string lang, string tooltip)
         {
             if (sessionCount <= 0)

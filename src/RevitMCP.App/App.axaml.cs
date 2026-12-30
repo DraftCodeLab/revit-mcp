@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using RevitMCP.App.Services;
 using RevitMCP.Shared.AppControl;
@@ -145,6 +146,16 @@ namespace RevitMCP.App
             {
                 _trayIcon.ToolTipText = tooltip;
             }
+        }
+
+        public void ApplyTheme(string themeMode)
+        {
+            RequestedThemeVariant = (themeMode ?? "system").Trim().ToLowerInvariant() switch
+            {
+                "light" => ThemeVariant.Light,
+                "dark" => ThemeVariant.Dark,
+                _ => ThemeVariant.Default
+            };
         }
 
         private void SetupTrayIcon(string lang)

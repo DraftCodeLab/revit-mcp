@@ -6,6 +6,7 @@ namespace RevitMCP.App.Services
         void UpdateTrayLocalization(string lang);
         void UpdateTrayAvailableVersion(string? version, string lang);
         void UpdateTrayTooltip(string tooltip);
+        void ApplyTheme(string themeMode);
         void ExitApplication();
     }
 }

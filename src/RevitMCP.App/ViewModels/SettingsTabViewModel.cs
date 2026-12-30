@@ -17,6 +17,7 @@ namespace RevitMCP.App.ViewModels
         private readonly Action _clearAllCaches;
 
         private string _language = "ru";
+        private string _theme = "system";
         private bool _minimizeToTray = true;
         private bool _autostartEnabled;
         private bool _autoCheckUpdatesEnabled;
@@ -30,6 +31,7 @@ namespace RevitMCP.App.ViewModels
         private Action<string>? _showSnackbar;
         private Action? _onLanguageChanged;
         private Action<bool>? _onAutoInstallChanged;
+        private Action<string>? _onThemeChanged;
 
         public SettingsTabViewModel(
             IAutostartService autostartService,
@@ -41,6 +43,7 @@ namespace RevitMCP.App.ViewModels
             _clearAllCaches = clearAllCaches ?? AppPreferencesService.ClearAllCaches;
 
             SelectLanguageCommand = new RelayCommand<string>(SelectLanguage);
+            SelectThemeCommand = new RelayCommand<string>(SelectTheme);
             SelectProfileCommand = new RelayCommand<string>(SelectProfile);
             ClearCacheCommand = new AsyncRelayCommand(
                 ClearCacheAsync,
@@ -49,6 +52,7 @@ namespace RevitMCP.App.ViewModels
         }
 
         public ICommand SelectLanguageCommand { get; }
+        public ICommand SelectThemeCommand { get; }
         public ICommand SelectProfileCommand { get; }
         public AsyncRelayCommand ClearCacheCommand { get; }
 
@@ -68,6 +72,32 @@ namespace RevitMCP.App.ViewModels
 
         public bool IsRussian => string.Equals(_language, "ru", StringComparison.OrdinalIgnoreCase);
         public bool IsEnglish => !IsRussian;
+
+        public string Theme
+        {
+            get => _theme;
+            set
+            {
+                string normalized = NormalizeTheme(value);
+                if (SetProperty(ref _theme, normalized))
+                {
+                    OnPropertyChanged(nameof(IsSystemTheme));
+                    OnPropertyChanged(nameof(IsLightTheme));
+                    OnPropertyChanged(nameof(IsDarkTheme));
+                }
+            }
+        }
+
+        public bool IsSystemTheme => string.Equals(_theme, "system", StringComparison.OrdinalIgnoreCase);
+        public bool IsLightTheme => string.Equals(_theme, "light", StringComparison.OrdinalIgnoreCase);
+        public bool IsDarkTheme => string.Equals(_theme, "dark", StringComparison.OrdinalIgnoreCase);
+
+        public static string NormalizeTheme(string? raw) => (raw ?? "system").Trim().ToLowerInvariant() switch
+        {
+            "light" => "light",
+            "dark" => "dark",
+            _ => "system"
+        };
 
         public bool IsCodeProfile
         {
@@ -164,11 +194,13 @@ namespace RevitMCP.App.ViewModels
         public void BindHost(
             Action<string> showSnackbar,
             Action onLanguageChanged,
-            Action<bool> onAutoInstallChanged)
+            Action<bool> onAutoInstallChanged,
+            Action<string>? onThemeChanged = null)
         {
             _showSnackbar = showSnackbar ?? throw new ArgumentNullException(nameof(showSnackbar));
             _onLanguageChanged = onLanguageChanged ?? throw new ArgumentNullException(nameof(onLanguageChanged));
             _onAutoInstallChanged = onAutoInstallChanged ?? throw new ArgumentNullException(nameof(onAutoInstallChanged));
+            _onThemeChanged = onThemeChanged;
         }
 
         public bool IsAutostartEnabled() => _autostartService.IsEnabled();
@@ -232,11 +264,13 @@ namespace RevitMCP.App.ViewModels
                     string settingsPath = McpToolProfileResolver.GetSettingsFilePath(McpStorageContext.RootDirectory);
                     McpUserSettings settings = McpToolProfileResolver.LoadSettings(settingsPath);
                     SetProperty(ref _minimizeToTray, settings.MinimizeToTray ?? true, nameof(MinimizeToTray));
+                    Theme = NormalizeTheme(settings.Theme);
                 }
                 catch (Exception caughtEx)
                 {
                     ExceptionTrace.Log(nameof(SettingsTabViewModel), caughtEx);
                     SetProperty(ref _minimizeToTray, true, nameof(MinimizeToTray));
+                    Theme = "system";
                 }
             }
             finally
@@ -284,12 +318,37 @@ namespace RevitMCP.App.ViewModels
             McpToolProfileResolver.SaveSettings(settingsPath, settings);
         }
 
+        public void SaveTheme(string themeMode)
+        {
+            string normalized = NormalizeTheme(themeMode);
+            Theme = normalized;
+            try
+            {
+                string settingsPath = McpToolProfileResolver.GetSettingsFilePath(McpStorageContext.RootDirectory);
+                McpUserSettings settings = McpToolProfileResolver.LoadSettings(settingsPath);
+                settings.Theme = normalized;
+                McpToolProfileResolver.SaveSettings(settingsPath, settings);
+            }
+            catch (Exception caughtEx)
+            {
+                ExceptionTrace.Log(nameof(SettingsTabViewModel), caughtEx);
+            }
+        }
+
         private void SelectLanguage(string? targetLang)
         {
             if (string.IsNullOrWhiteSpace(targetLang)) return;
             SaveLanguage(targetLang);
             Refresh();
             _onLanguageChanged?.Invoke();
+        }
+
+        private void SelectTheme(string? themeMode)
+        {
+            if (string.IsNullOrWhiteSpace(themeMode)) return;
+            SaveTheme(themeMode);
+            _onThemeChanged?.Invoke(Theme);
+            _showSnackbar?.Invoke(AppStrings.Get("Settings.Saved", Language));
         }
 
         private void SelectProfile(string? profile)

@@ -35,8 +35,8 @@ namespace RevitMCP.App.ViewModels
                     AppStrings.Get("Clients.NotInstalled", lang),
                     "MdOnSurfaceMuted",
                     "MdMutedBg",
-                    AppStrings.Get("Clients.ConnectBtn", lang),
-                    0.62)
+                    AppStrings.Get("Clients.ConnectManualBtn", lang),
+                    1.0)
             };
 
             ToggleConnectionCommand = new RelayCommand(() => onToggle(detection));
@@ -52,6 +52,7 @@ namespace RevitMCP.App.ViewModels
         public bool IsConfigured { get; }
         public bool IsNotConnected { get; }
         public bool IsNotInstalled { get; }
+        public bool UseOutlinedButton => !IsNotConnected;
         public double CardOpacity { get; }
         public string ActionButtonText { get; }
         public ICommand ToggleConnectionCommand { get; }

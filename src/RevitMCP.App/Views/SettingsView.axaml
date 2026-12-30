@@ -5,66 +5,91 @@
              x:Class="RevitMCP.App.Views.SettingsView"
              x:DataType="vm:SettingsTabViewModel">
 
-    <Grid RowDefinitions="Auto,*" Margin="28,24,28,16">
-        <StackPanel Grid.Row="0" Margin="0,0,0,18">
-            <TextBlock Text="{loc:Tr Settings.Title}" FontSize="22" FontWeight="SemiBold" />
-            <TextBlock Text="{loc:Tr Settings.Subtitle}" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" Margin="0,3,0,0" />
+    <Grid RowDefinitions="Auto,*" Margin="24,20,24,14">
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock Text="{loc:Tr Settings.Title}" FontSize="18" FontWeight="SemiBold" />
+            <TextBlock Text="{loc:Tr Settings.Subtitle}" FontSize="12" Foreground="{DynamicResource MdOnSurfaceMuted}" Margin="0,2,0,0" />
         </StackPanel>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="12" Margin="0,0,6,8">
-                <Border Classes="md-card">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Text="{loc:Tr Settings.Language}" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                            <Button Classes="md-segment" Classes.active="{Binding IsRussian}" Content="Русский" Command="{Binding SelectLanguageCommand}" CommandParameter="ru" />
-                            <Button Classes="md-segment" Classes.active="{Binding IsEnglish}" Content="English" Command="{Binding SelectLanguageCommand}" CommandParameter="en" />
-                        </StackPanel>
-                    </Grid>
+                <!-- Appearance, Language & Profile -->
+                <Border Classes="md-card" Padding="0">
+                    <StackPanel>
+                        <Grid ColumnDefinitions="*,Auto" Margin="14,12">
+                            <StackPanel Spacing="2" Margin="0,0,16,0" VerticalAlignment="Center">
+                                <TextBlock Text="{loc:Tr Settings.Theme}" FontSize="13.5" FontWeight="Medium" />
+                                <TextBlock Text="{loc:Tr Settings.ThemeDesc}" FontSize="12" Foreground="{DynamicResource MdOnSurfaceMuted}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Border Grid.Column="1" Classes="segment-group" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <Button Classes="md-segment" Classes.active="{Binding IsSystemTheme}" Content="{loc:Tr Settings.ThemeSystem}" Command="{Binding SelectThemeCommand}" CommandParameter="system" />
+                                    <Button Classes="md-segment" Classes.active="{Binding IsLightTheme}" Content="{loc:Tr Settings.ThemeLight}" Command="{Binding SelectThemeCommand}" CommandParameter="light" />
+                                    <Button Classes="md-segment" Classes.active="{Binding IsDarkTheme}" Content="{loc:Tr Settings.ThemeDark}" Command="{Binding SelectThemeCommand}" CommandParameter="dark" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource MdOutline}" />
+
+                        <Grid ColumnDefinitions="*,Auto" Margin="14,12">
+                            <TextBlock Text="{loc:Tr Settings.Language}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
+                            <Border Grid.Column="1" Classes="segment-group" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <Button Classes="md-segment" Classes.active="{Binding IsRussian}" Content="Русский" Command="{Binding SelectLanguageCommand}" CommandParameter="ru" />
+                                    <Button Classes="md-segment" Classes.active="{Binding IsEnglish}" Content="English" Command="{Binding SelectLanguageCommand}" CommandParameter="en" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource MdOutline}" />
+
+                        <Grid ColumnDefinitions="*,Auto" Margin="14,12">
+                            <StackPanel Spacing="2" Margin="0,0,16,0" VerticalAlignment="Center">
+                                <TextBlock Text="{loc:Tr Settings.Profile}" FontSize="13.5" FontWeight="Medium" />
+                                <TextBlock Text="{Binding ProfileDescription}" FontSize="12" Foreground="{DynamicResource MdOnSurfaceMuted}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Border Grid.Column="1" Classes="segment-group" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <Button Classes="md-segment" Classes.active="{Binding IsCodeProfile}" Content="Code" Command="{Binding SelectProfileCommand}" CommandParameter="code" />
+                                    <Button Classes="md-segment" Classes.active="{Binding IsFullProfile}" Content="Full" Command="{Binding SelectProfileCommand}" CommandParameter="full" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
                 </Border>
 
-                <Border Classes="md-card">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <StackPanel Spacing="4" Margin="0,0,16,0">
-                            <TextBlock Text="{loc:Tr Settings.Profile}" FontSize="14" FontWeight="Medium" />
-                            <TextBlock Text="{Binding ProfileDescription}" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <Button Classes="md-segment" Classes.active="{Binding IsCodeProfile}" Content="Code" Command="{Binding SelectProfileCommand}" CommandParameter="code" />
-                            <Button Classes="md-segment" Classes.active="{Binding IsFullProfile}" Content="Full" Command="{Binding SelectProfileCommand}" CommandParameter="full" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-
-                <Border Classes="md-card">
-                    <StackPanel Spacing="14">
-                        <Grid ColumnDefinitions="*,Auto">
+                <!-- Behavior & Updates -->
+                <Border Classes="md-card" Padding="0">
+                    <StackPanel>
+                        <Grid ColumnDefinitions="*,Auto" Margin="14,11">
                             <TextBlock Text="{loc:Tr Settings.MinimizeToTray}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding MinimizeToTray, Mode=TwoWay}" OnContent="" OffContent="" />
                         </Grid>
-                        <Border Height="1" Background="{StaticResource MdOutline}" />
-                        <Grid ColumnDefinitions="*,Auto">
+                        <Border Height="1" Background="{DynamicResource MdOutline}" />
+                        <Grid ColumnDefinitions="*,Auto" Margin="14,11">
                             <TextBlock Text="{loc:Tr Settings.StartWithWindows}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutostartEnabled, Mode=TwoWay}" OnContent="" OffContent="" />
                         </Grid>
-                        <Border Height="1" Background="{StaticResource MdOutline}" />
-                        <Grid ColumnDefinitions="*,Auto">
+                        <Border Height="1" Background="{DynamicResource MdOutline}" />
+                        <Grid ColumnDefinitions="*,Auto" Margin="14,11">
                             <TextBlock Text="{loc:Tr Settings.AutoCheckUpdates}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoCheckUpdatesEnabled, Mode=TwoWay}" OnContent="" OffContent="" />
                         </Grid>
-                        <Border Height="1" Background="{StaticResource MdOutline}" />
-                        <Grid ColumnDefinitions="*,Auto">
+                        <Border Height="1" Background="{DynamicResource MdOutline}" />
+                        <Grid ColumnDefinitions="*,Auto" Margin="14,11">
                             <TextBlock Text="{loc:Tr Settings.AutoInstallUpdates}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoInstallUpdatesEnabled, Mode=TwoWay}" OnContent="" OffContent="" />
                         </Grid>
                     </StackPanel>
                 </Border>
 
+                <!-- Cache -->
                 <Border Classes="md-card">
                     <Grid ColumnDefinitions="*,Auto">
-                        <StackPanel Spacing="3" Margin="0,0,16,0">
-                            <TextBlock Text="{loc:Tr Settings.CacheTitle}" FontSize="14" FontWeight="Medium" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding CacheSizeText}" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" />
+                        <StackPanel Spacing="2" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Text="{loc:Tr Settings.CacheTitle}" FontSize="13.5" FontWeight="Medium" TextWrapping="Wrap" />
+                            <TextBlock Classes="mono" Text="{Binding CacheSizeText}" FontSize="12" Foreground="{DynamicResource MdOnSurfaceMuted}" />
                         </StackPanel>
                         <Button Grid.Column="1" Classes="md-outlined" Content="{loc:Tr Settings.CacheClear}" VerticalAlignment="Center" Command="{Binding ClearCacheCommand}" />
                     </Grid>
