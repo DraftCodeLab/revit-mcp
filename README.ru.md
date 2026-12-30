@@ -83,7 +83,7 @@ RevitMCP.Cli.exe disconnect cursor
 | Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` |
 | Claude Code | `%USERPROFILE%\.claude.json` или `claude mcp add Revit-MCP -- <путь к exe>` |
 | Cursor | `%USERPROFILE%\.cursor\mcp.json` |
-| Antigravity | `%USERPROFILE%\.gemini\antigravity\mcp_config.json` |
+| Antigravity | `%USERPROFILE%\.gemini\config\mcp_config.json` (для старой IDE 1.x автоматически используется `%USERPROFILE%\.gemini\antigravity\mcp_config.json`) |
 | Windsurf | `%USERPROFILE%\.codeium\windsurf\mcp_config.json` |
 | Gemini CLI | `%USERPROFILE%\.gemini\settings.json` |
 | VS Code (Copilot) | `%APPDATA%\Code\User\mcp.json` (ключ `servers`) |
@@ -229,7 +229,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # полная сборка дистрибутива (все версии + установщик)
-.\build-installer.ps1 -AppVersion 5.0.0
+.\build-installer.ps1 -AppVersion 5.0.1
 ```
 
 ### Поддерживаемые версии Revit
@@ -293,8 +293,6 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 
 ## Документация
 
-- [Living specification](docs/specs/LIVING_SPECIFICATION.md)
-- [Revit API introspection](docs/specs/API_INTROSPECTION_SPEC.md)
 - [Что нового (Русский)](docs/whats-new/ru.md) | [What's new (English)](docs/whats-new/en.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)

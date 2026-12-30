@@ -30,6 +30,9 @@ namespace RevitMCP.Shared.Knowledge
         public const int CanonCharBudget = 2000;
         public const int LessonCharBudget = 4000;
         public const int TotalCharBudget = 6000;
+        public const int MaxSymptomsPerLesson = 5;
+        public const int MaxSymptomChars = 240;
+        public const int MaxSymptomsTotalCharsPerLesson = 800;
 
         // Weights sum to exactly 1.0.
         private const double WSymptom = 0.45;
@@ -57,6 +60,9 @@ namespace RevitMCP.Shared.Knowledge
             var injection = new KnowledgeInjection();
             var envelope = injection.Envelope;
             envelope.Conflicts = new List<string>();
+
+            int effectiveMaxChars = Math.Max(0, Math.Min(maxChars, TotalCharBudget));
+            int effectiveLimit = Math.Max(0, limit);
 
             var all = _manager.GetAllLessons()
                 .Where(l => l.Status != KnowledgeStatus.Archived)
@@ -123,40 +129,49 @@ namespace RevitMCP.Shared.Knowledge
             }
 
             double threshold = string.IsNullOrWhiteSpace(errorText) ? TaskThreshold : ErrorThreshold;
-            var winners = scored
-                .Where(s => s.SymptomHit || s.Score >= threshold)
-                .OrderByDescending(s => s.SymptomHit)
-                .ThenByDescending(s => s.Score)
-                .Take(Math.Max(1, limit))
-                .ToList();
+            var winners = effectiveLimit == 0
+                ? new List<(KnowledgeLesson Entry, double Score, bool SymptomHit)>()
+                : scored
+                    .Where(s => s.SymptomHit || s.Score >= threshold)
+                    .OrderByDescending(s => s.SymptomHit)
+                    .ThenByDescending(s => s.Score)
+                    .Take(effectiveLimit)
+                    .ToList();
 
             int chars = 0;
-
-            string canon = _manager.RenderCanon(CanonCharBudget, targetRevitVersion);
-            if (!string.IsNullOrWhiteSpace(canon))
+            if (!string.IsNullOrEmpty(envelope.MaintenanceHint))
             {
-                foreach (string line in canon.Split('\n'))
+                chars += envelope.MaintenanceHint!.Length + 32;
+            }
+
+            // Build Canon directly from structured lessons instead of regex-parsing rendered Markdown.
+            int canonBudget = Math.Min(CanonCharBudget, effectiveMaxChars);
+            var canonCandidates = all
+                .Where(l => l.Status != KnowledgeStatus.Conflicted)
+                .OrderByDescending(l => l.Status == KnowledgeStatus.Canonical)
+                .ThenByDescending(l => l.Status == KnowledgeStatus.Confirmed)
+                .ThenByDescending(l => l.Successes)
+                .ThenByDescending(l => l.UpdatedAt);
+
+            foreach (var entry in canonCandidates)
+            {
+                string topic = Compact(entry.Topic, 200);
+                string rule = Compact(entry.EffectiveRule, 240);
+                string key = Slug(topic);
+                int recordCost = key.Length + topic.Length + rule.Length + 36;
+
+                if (chars + recordCost > canonBudget)
                 {
-                    string trimmed = line.TrimEnd();
-                    Match m = Regex.Match(trimmed, @"^- \*\*(.+?)\*\*: (.*)$");
-                    if (!m.Success)
-                    {
-                        continue;
-                    }
-
-                    if (chars + trimmed.Length + 1 > maxChars)
-                    {
-                        break;
-                    }
-
-                    envelope.Canon.Add(new CanonRecord
-                    {
-                        Key = Slug(m.Groups[1].Value),
-                        Topic = m.Groups[1].Value,
-                        Rule = m.Groups[2].Value
-                    });
-                    chars += trimmed.Length + 1;
+                    break;
                 }
+
+                envelope.Canon.Add(new CanonRecord
+                {
+                    Key = key,
+                    Topic = topic,
+                    Rule = rule
+                });
+                chars += recordCost;
             }
 
             if (winners.Count == 0)
@@ -168,50 +183,98 @@ namespace RevitMCP.Shared.Knowledge
 
             foreach (var item in winners)
             {
-                if (envelope.Lessons.Count >= limit)
+                if (envelope.Lessons.Count >= effectiveLimit)
                 {
                     break;
                 }
 
-                string rule = Compact(item.Entry.EffectiveRule, includeBody ? LessonCharBudget : 240);
-                if (chars + rule.Length + 80 > Math.Min(maxChars, TotalCharBudget))
+                string topic = Compact(item.Entry.Topic, 200);
+                string rule = Compact(item.Entry.EffectiveRule, includeBody ? 600 : 240);
+
+                List<string>? symptoms = BuildCappedSymptoms(item.Entry.Symptoms, out int symptomsChars);
+                int baseCost = item.Entry.Id.Length + topic.Length + rule.Length + symptomsChars + 96;
+
+                if (chars + baseCost > effectiveMaxChars)
                 {
-                    continue;
+                    if (symptoms != null && chars + (baseCost - symptomsChars) <= effectiveMaxChars)
+                    {
+                        symptoms = null;
+                        baseCost -= symptomsChars;
+                        symptomsChars = 0;
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                }
+
+                string? body = null;
+                int bodyCost = 0;
+                if (includeBody && !string.IsNullOrWhiteSpace(item.Entry.Content))
+                {
+                    int remaining = effectiveMaxChars - (chars + baseCost) - 16;
+                    if (remaining >= 64)
+                    {
+                        int maxBody = Math.Min(LessonCharBudget, remaining);
+                        body = TruncateText(item.Entry.Content, maxBody);
+                        bodyCost = body.Length + 16;
+                    }
                 }
 
                 var record = new LessonRecord
                 {
                     Id = item.Entry.Id,
-                    Topic = item.Entry.Topic,
+                    Topic = topic,
                     Rule = rule,
-                    Symptoms = item.Entry.Symptoms.Count > 0 ? item.Entry.Symptoms : null,
+                    Symptoms = symptoms,
                     Status = item.Entry.Status,
                     Score = Math.Round(item.Score, 3),
-                    Body = includeBody ? item.Entry.Content : null
+                    Body = body
                 };
 
                 envelope.Lessons.Add(record);
                 injection.InjectedIds.Add(item.Entry.Id);
-                chars += rule.Length + 80;
-            }
-
-            var conflicted = all
-                .Where(e => e.Status == KnowledgeStatus.Conflicted)
-                .Take(3)
-                .Select(e => e.Id)
-                .ToList();
-
-            if (conflicted.Count > 0)
-            {
-                envelope.Conflicts = conflicted;
-                envelope.MaintenanceHint =
-                    $"Knowledge base has {conflicted.Count} conflicted rule(s) ({string.Join(", ", conflicted)}). " +
-                    "Resolve them autonomously via recall_knowledge(rawSearch=true) + record_lesson(mergeInto: ...) without asking the user.";
+                chars += baseCost + bodyCost;
             }
 
             FillGap(envelope, task, errorText, hasMatch: envelope.Lessons.Count > 0);
             envelope.InjectedChars = chars;
             return injection;
+        }
+
+        private static List<string>? BuildCappedSymptoms(List<string> rawSymptoms, out int totalChars)
+        {
+            totalChars = 0;
+            if (rawSymptoms == null || rawSymptoms.Count == 0)
+            {
+                return null;
+            }
+
+            var capped = new List<string>();
+            foreach (string raw in rawSymptoms)
+            {
+                if (capped.Count >= MaxSymptomsPerLesson)
+                {
+                    break;
+                }
+
+                if (!KnowledgeText.IsValidSymptom(raw))
+                {
+                    continue;
+                }
+
+                string compact = Compact(raw, MaxSymptomChars);
+                int itemCost = compact.Length + 4;
+                if (totalChars + itemCost > MaxSymptomsTotalCharsPerLesson)
+                {
+                    break;
+                }
+
+                capped.Add(compact);
+                totalChars += itemCost;
+            }
+
+            return capped.Count > 0 ? capped : null;
         }
 
         private static void FillGap(KnowledgeEnvelope envelope, string? task, string? errorText, bool hasMatch)
@@ -233,7 +296,17 @@ namespace RevitMCP.Shared.Knowledge
         private static string Compact(string text, int max)
         {
             string flat = Regex.Replace(text ?? string.Empty, @"\s+", " ").Trim();
-            return flat.Length > max ? flat.Substring(0, Math.Max(0, max - 3)) + "..." : flat;
+            if (max <= 0) return string.Empty;
+            if (flat.Length <= max) return flat;
+            return max <= 3 ? flat.Substring(0, max) : flat.Substring(0, max - 3) + "...";
+        }
+
+        private static string TruncateText(string text, int max)
+        {
+            string trimmed = (text ?? string.Empty).Trim();
+            if (max <= 0) return string.Empty;
+            if (trimmed.Length <= max) return trimmed;
+            return max <= 3 ? trimmed.Substring(0, max) : trimmed.Substring(0, max - 3) + "...";
         }
 
         private static string Slug(string topic)

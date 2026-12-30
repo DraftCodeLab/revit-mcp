@@ -85,12 +85,14 @@ namespace RevitMCP.Shared.Setup
 
         public IReadOnlyList<AiClientDescriptor> GetSupportedClients()
         {
+            var (antigravityConfigPath, antigravityDetectPath) = ResolveAntigravityPaths();
+
             return new List<AiClientDescriptor>
             {
                 new AiClientDescriptor { Id = "claude-desktop", DisplayName = "Claude Desktop", ConfigPath = Path.Combine(_env.AppData, "Claude", "claude_desktop_config.json"), DetectPath = Path.Combine(_env.AppData, "Claude"), Format = AiClientConfigFormat.McpServersJson },
                 new AiClientDescriptor { Id = "claude-code", DisplayName = "Claude Code", ConfigPath = Path.Combine(_env.UserProfile, ".claude.json"), DetectPath = Path.Combine(_env.UserProfile, ".claude"), Format = AiClientConfigFormat.McpServersJson },
                 new AiClientDescriptor { Id = "cursor", DisplayName = "Cursor", ConfigPath = Path.Combine(_env.UserProfile, ".cursor", "mcp.json"), DetectPath = Path.Combine(_env.UserProfile, ".cursor"), Format = AiClientConfigFormat.McpServersJson },
-                new AiClientDescriptor { Id = "antigravity", DisplayName = "Antigravity", ConfigPath = Path.Combine(_env.UserProfile, ".gemini", "antigravity", "mcp_config.json"), DetectPath = Path.Combine(_env.UserProfile, ".gemini", "antigravity"), Format = AiClientConfigFormat.McpServersJson },
+                new AiClientDescriptor { Id = "antigravity", DisplayName = "Antigravity", ConfigPath = antigravityConfigPath, DetectPath = antigravityDetectPath, Format = AiClientConfigFormat.McpServersJson },
                 new AiClientDescriptor { Id = "windsurf", DisplayName = "Windsurf", ConfigPath = Path.Combine(_env.UserProfile, ".codeium", "windsurf", "mcp_config.json"), DetectPath = Path.Combine(_env.UserProfile, ".codeium", "windsurf"), Format = AiClientConfigFormat.McpServersJson },
                 new AiClientDescriptor { Id = "gemini-cli", DisplayName = "Gemini CLI", ConfigPath = Path.Combine(_env.UserProfile, ".gemini", "settings.json"), DetectPath = Path.Combine(_env.UserProfile, ".gemini"), Format = AiClientConfigFormat.McpServersJson },
                 new AiClientDescriptor { Id = "vscode", DisplayName = "VS Code (Copilot)", ConfigPath = Path.Combine(_env.AppData, "Code", "User", "mcp.json"), DetectPath = Path.Combine(_env.AppData, "Code", "User"), Format = AiClientConfigFormat.VsCodeServersJson },
@@ -98,6 +100,25 @@ namespace RevitMCP.Shared.Setup
                 new AiClientDescriptor { Id = "codex", DisplayName = "Codex (OpenAI)", ConfigPath = Path.Combine(_env.UserProfile, ".codex", "config.toml"), DetectPath = Path.Combine(_env.UserProfile, ".codex"), Format = AiClientConfigFormat.CodexToml },
                 new AiClientDescriptor { Id = "dsh", DisplayName = "DSH", ConfigPath = Path.Combine(_env.UserProfile, ".dsh", "profiles", "desktop", "cordis.patch.yml"), DetectPath = Path.Combine(_env.UserProfile, ".dsh", "profiles", "desktop"), Format = AiClientConfigFormat.DshCordisYaml }
             };
+        }
+
+        private (string ConfigPath, string DetectPath) ResolveAntigravityPaths()
+        {
+            string v2Dir = Path.Combine(_env.UserProfile, ".gemini", "config");
+            string v2Config = Path.Combine(v2Dir, "mcp_config.json");
+            if (File.Exists(v2Config) || Directory.Exists(v2Dir))
+            {
+                return (v2Config, v2Dir);
+            }
+
+            string v1Dir = Path.Combine(_env.UserProfile, ".gemini", "antigravity");
+            string v1Config = Path.Combine(v1Dir, "mcp_config.json");
+            if (File.Exists(v1Config) || Directory.Exists(v1Dir))
+            {
+                return (v1Config, v1Dir);
+            }
+
+            return (v2Config, v2Dir);
         }
 
         public static string ResolveCliExecutablePath(AiClientEnvironment? env = null)

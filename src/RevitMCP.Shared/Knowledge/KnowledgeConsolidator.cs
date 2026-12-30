@@ -164,6 +164,7 @@ namespace RevitMCP.Shared.Knowledge
             {
                 double ratio = entry.Hits == 0 ? 0 : (double)entry.Failures / entry.Hits;
                 if (ratio <= AgentKnowledgeManager.DemotionFailureRatio || entry.Status == KnowledgeStatus.Conflicted) continue;
+                if (entry.Status == KnowledgeStatus.Draft && entry.NeedsReview) continue;
 
                 plan.Demoted++;
                 plan.Actions.Add(new ConsolidationAction { Kind = "demoted", Id = entry.Id, Topic = entry.Topic, Reason = "failures " + entry.Failures + " of " + entry.Hits + " uses" });

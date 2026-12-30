@@ -49,7 +49,7 @@ namespace RevitMCP.Shared.Knowledge
             var sb = new StringBuilder();
             foreach (var entry in canon)
             {
-                string line = "- **" + entry.Topic + "**: " + Compact(entry.EffectiveRule);
+                string line = "- **" + Compact(entry.Topic) + "**: " + Compact(entry.EffectiveRule);
                 if (sb.Length + line.Length + 1 > maxChars)
                 {
                     break;

@@ -2,6 +2,16 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [5.0.1] - 2026-12-30
+
+### Fixed
+- **Knowledge subsystem corruption, budget & auto-repair (#53)** — switched YAML frontmatter scalar and array serialization/deserialization in `KnowledgeFileRepository` to `System.Text.Json` (with quote-aware legacy fallback), fixing `O(2^n)` exponential backslash growth (512 MB+ files), apostrophe/newline frontmatter corruption, and `LastUsedAt` persistence. Added O(1)-RAM streaming self-healing for already-corrupted oversized `.md` files, strict `>= 4` alphanumeric character validation in `KnowledgeText.SymptomMatches`, full `TotalCharBudget` accounting (including `Symptoms` and `includeBody`), direct Canon construction without Markdown regex round-tripping, `MergeInto` conflict resolution, self-conflict prevention, idempotent consolidation demotion, and a 50 MB total byte quota in `McpOutputGuard` cleanup to evict oversized legacy spill files on startup.
+- **Roslyn script engine AST parsing & entry point resolution (#55)** — replaced substring heuristics in `RoslynScriptEngine.PrepareSourceCode` with Roslyn `CSharpSyntaxTree.ParseText` (`LanguageVersion.Latest`), preserving verbatim/raw string literals, original line endings (`\n`/`\r\n`), comments, `#if`/`#else`/`#define`, `using` aliases/`global using`/`using static`, UTF-8 BOM, and top-level helper types (`record`/`class`/extension methods) with exact 1-to-1 `#line` mapping. Rewrote `ResolveRunMethod` to filter `public static` non-generic `Run` methods strictly by supported `(IScriptExecutionContext, Dictionary/IDictionary/IReadOnlyDictionary<string, object>)` or 1-arg `(IScriptExecutionContext)` signatures, prefer `RevitMCP.Dynamic.DynamicScript`, and fail explicitly on ambiguous entry points.
+- **Antigravity one-click setup path (#54)** — `AiClientConfigRegistrar` now dynamically resolves Antigravity's config path to `%USERPROFILE%\.gemini\config\mcp_config.json` (Antigravity App 2.x / CLI / extensions) with automatic fallback to `%USERPROFILE%\.gemini\antigravity\mcp_config.json` for legacy standalone IDE 1.x installations.
+
+### Tests
+- Added 64 new unit tests (`KnowledgeIssue53RegressionTests`, `RoslynScriptEngineIssue55Tests`, and Antigravity dynamic path tests in `AiClientConfigRegistrarTests`), bringing total unit test coverage to 553 passing tests.
+
 ## [5.0.0] - 2026-12-29
 
 ### Changed

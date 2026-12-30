@@ -2,6 +2,12 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [5.0.1] - 2026-12-30
+
+- **Knowledge base reliability & automatic recovery (#53):** fixed exponential backslash growth in `.md` lesson files, trivial symptom false matches, and unbudgeted `Symptoms`/`Body` injection into LLM responses. Already-corrupted legacy lesson files and oversized `cache\outputs\` spill files are automatically repaired and compacted on startup.
+- **AST-based C# script engine (#55):** `RoslynScriptEngine` now uses Roslyn's syntax tree instead of substring heuristics — multiline verbatim/raw strings, original line endings, `using` aliases/`global using`, `#if`/`#define`, and top-level helper types work cleanly, and `Run` entry points are matched strictly by signature with explicit ambiguity errors.
+- **Antigravity one-click setup (#54):** automatically uses `%USERPROFILE%\.gemini\config\mcp_config.json` for Antigravity 2.x / CLI / extensions while preserving fallback to `%USERPROFILE%\.gemini\antigravity\mcp_config.json` for legacy IDE 1.x installs.
+
 ## [5.0.0] - 2026-12-29
 
 - **License switched to GNU AGPL-3.0 (with commercial licensing option):** free for personal and internal use by engineers and design firms (including commercial projects); a commercial license is only needed for closed-source embedding, white-label distribution, or hosted SaaS without disclosing source code.
