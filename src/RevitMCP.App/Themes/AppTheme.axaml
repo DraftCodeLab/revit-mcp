@@ -1,0 +1,395 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Styles.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <!-- Light: «Светлый инженерный» -->
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="MdSurface" Color="#F4F5F6" />
+                    <SolidColorBrush x:Key="MdSurfaceLow" Color="#ECEEEF" />
+                    <SolidColorBrush x:Key="MdSurfaceCard" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="MdSurfaceHigh" Color="#E2E5EA" />
+                    <SolidColorBrush x:Key="MdHover" Color="#D7DCE3" />
+                    <SolidColorBrush x:Key="MdNavHover" Color="#E0E4E9" />
+                    <SolidColorBrush x:Key="MdNavActive" Color="#D6DCE3" />
+                    <SolidColorBrush x:Key="MdOutline" Color="#D6DAE0" />
+                    <SolidColorBrush x:Key="MdOutlineStrong" Color="#B6BDC8" />
+
+                    <SolidColorBrush x:Key="MdOnSurface" Color="#1B1E23" />
+                    <SolidColorBrush x:Key="MdOnSurfaceMuted" Color="#5F6670" />
+
+                    <!-- Monochrome primary action -->
+                    <SolidColorBrush x:Key="MdActionPrimary" Color="#20242B" />
+                    <SolidColorBrush x:Key="MdActionPrimaryHover" Color="#343B46" />
+                    <SolidColorBrush x:Key="MdOnActionPrimary" Color="#FFFFFF" />
+
+                    <!-- Calm tonal action (Deep Petrol tint — clearly active, never neon) -->
+                    <SolidColorBrush x:Key="MdTonalBg" Color="#DFEEF3" />
+                    <SolidColorBrush x:Key="MdTonalBorder" Color="#ADCED9" />
+                    <SolidColorBrush x:Key="MdTonalFg" Color="#1B5669" />
+                    <SolidColorBrush x:Key="MdTonalHoverBg" Color="#CDE4EC" />
+                    <SolidColorBrush x:Key="MdTonalHoverBorder" Color="#88B7C7" />
+                    <SolidColorBrush x:Key="MdTonalHoverFg" Color="#134352" />
+
+                    <!-- Outlined button -->
+                    <SolidColorBrush x:Key="MdOutlinedBg" Color="#F7F8FA" />
+                    <SolidColorBrush x:Key="MdOutlinedBorder" Color="#C2C8D1" />
+                    <SolidColorBrush x:Key="MdOutlinedHoverBg" Color="#E5E9EF" />
+                    <SolidColorBrush x:Key="MdOutlinedHoverBorder" Color="#9FA8B5" />
+
+                    <!-- Segmented control -->
+                    <SolidColorBrush x:Key="MdSegmentTrack" Color="#E9ECEF" />
+                    <SolidColorBrush x:Key="MdSegmentActiveBg" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="MdSegmentActiveBorder" Color="#C4CAD3" />
+                    <SolidColorBrush x:Key="MdSegmentHoverBg" Color="#DCE0E6" />
+
+                    <!-- Unified DraftCode brand accents (progress, markers) -->
+                    <SolidColorBrush x:Key="MdPrimary" Color="#2E7D96" />
+                    <SolidColorBrush x:Key="MdPrimaryHover" Color="#25687E" />
+                    <SolidColorBrush x:Key="MdOnPrimary" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="MdPrimaryContainer" Color="#DFEEF3" />
+                    <SolidColorBrush x:Key="MdOnPrimaryContainer" Color="#1B5669" />
+
+                    <SolidColorBrush x:Key="MdBrandOrange" Color="#CF652E" />
+                    <SolidColorBrush x:Key="MdBrandOrangeLight" Color="#E07D48" />
+
+                    <SolidColorBrush x:Key="MdSuccess" Color="#2E7D57" />
+                    <SolidColorBrush x:Key="MdSuccessBg" Color="#E4F2EB" />
+                    <SolidColorBrush x:Key="MdWarning" Color="#9E6F20" />
+                    <SolidColorBrush x:Key="MdWarningBg" Color="#F6EFE0" />
+                    <SolidColorBrush x:Key="MdError" Color="#B84444" />
+                    <SolidColorBrush x:Key="MdErrorBg" Color="#F8E7E7" />
+                    <SolidColorBrush x:Key="MdMutedBg" Color="#ECEEEF" />
+                    <SolidColorBrush x:Key="MdScrollThumb" Color="#C2C8D1" />
+                    <SolidColorBrush x:Key="MdScrollThumbHover" Color="#9CA4B2" />
+
+                    <!-- Harmonize Fluent ToggleSwitch with calm monochrome -->
+                    <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#20242B" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#343B46" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#1B1E23" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FFFFFF" />
+                </ResourceDictionary>
+
+                <!-- Dark: «Спокойный монохром» -->
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="MdSurface" Color="#121214" />
+                    <SolidColorBrush x:Key="MdSurfaceLow" Color="#0E0E10" />
+                    <SolidColorBrush x:Key="MdSurfaceCard" Color="#18181B" />
+                    <SolidColorBrush x:Key="MdSurfaceHigh" Color="#26262C" />
+                    <SolidColorBrush x:Key="MdHover" Color="#2D2D35" />
+                    <SolidColorBrush x:Key="MdNavHover" Color="#1E1E24" />
+                    <SolidColorBrush x:Key="MdNavActive" Color="#27272F" />
+                    <SolidColorBrush x:Key="MdOutline" Color="#2A2A30" />
+                    <SolidColorBrush x:Key="MdOutlineStrong" Color="#45454F" />
+
+                    <SolidColorBrush x:Key="MdOnSurface" Color="#EAEAEF" />
+                    <SolidColorBrush x:Key="MdOnSurfaceMuted" Color="#8E8E98" />
+
+                    <!-- Monochrome primary action -->
+                    <SolidColorBrush x:Key="MdActionPrimary" Color="#EAEAEF" />
+                    <SolidColorBrush x:Key="MdActionPrimaryHover" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="MdOnActionPrimary" Color="#121214" />
+
+                    <!-- Calm tonal action (Deep Petrol tint — clearly active, never neon) -->
+                    <SolidColorBrush x:Key="MdTonalBg" Color="#172D36" />
+                    <SolidColorBrush x:Key="MdTonalBorder" Color="#2B5666" />
+                    <SolidColorBrush x:Key="MdTonalFg" Color="#D2E8F0" />
+                    <SolidColorBrush x:Key="MdTonalHoverBg" Color="#1F3D4A" />
+                    <SolidColorBrush x:Key="MdTonalHoverBorder" Color="#3B758A" />
+                    <SolidColorBrush x:Key="MdTonalHoverFg" Color="#EFF9FC" />
+
+                    <!-- Outlined button -->
+                    <SolidColorBrush x:Key="MdOutlinedBg" Color="#1E1E23" />
+                    <SolidColorBrush x:Key="MdOutlinedBorder" Color="#3C3C45" />
+                    <SolidColorBrush x:Key="MdOutlinedHoverBg" Color="#2B2B33" />
+                    <SolidColorBrush x:Key="MdOutlinedHoverBorder" Color="#565663" />
+
+                    <!-- Segmented control -->
+                    <SolidColorBrush x:Key="MdSegmentTrack" Color="#111114" />
+                    <SolidColorBrush x:Key="MdSegmentActiveBg" Color="#2A2A32" />
+                    <SolidColorBrush x:Key="MdSegmentActiveBorder" Color="#43434E" />
+                    <SolidColorBrush x:Key="MdSegmentHoverBg" Color="#202026" />
+
+                    <!-- Unified DraftCode brand accents (progress, markers) -->
+                    <SolidColorBrush x:Key="MdPrimary" Color="#2E7D96" />
+                    <SolidColorBrush x:Key="MdPrimaryHover" Color="#388FA9" />
+                    <SolidColorBrush x:Key="MdOnPrimary" Color="#F0F0F2" />
+                    <SolidColorBrush x:Key="MdPrimaryContainer" Color="#172D36" />
+                    <SolidColorBrush x:Key="MdOnPrimaryContainer" Color="#D2E8F0" />
+
+                    <SolidColorBrush x:Key="MdBrandOrange" Color="#CF652E" />
+                    <SolidColorBrush x:Key="MdBrandOrangeLight" Color="#E07D48" />
+
+                    <SolidColorBrush x:Key="MdSuccess" Color="#5E9F7C" />
+                    <SolidColorBrush x:Key="MdSuccessBg" Color="#17251E" />
+                    <SolidColorBrush x:Key="MdWarning" Color="#C49B50" />
+                    <SolidColorBrush x:Key="MdWarningBg" Color="#282217" />
+                    <SolidColorBrush x:Key="MdError" Color="#C26B6B" />
+                    <SolidColorBrush x:Key="MdErrorBg" Color="#291A1A" />
+                    <SolidColorBrush x:Key="MdMutedBg" Color="#1E1E23" />
+                    <SolidColorBrush x:Key="MdScrollThumb" Color="#3A3A44" />
+                    <SolidColorBrush x:Key="MdScrollThumbHover" Color="#555563" />
+
+                    <!-- Harmonize Fluent ToggleSwitch with calm monochrome -->
+                    <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#4E4E5A" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#5E5E6C" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#42424D" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#EAEAEF" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#D4D4D8" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Styles.Resources>
+
+    <!-- Monospace helper for technical values -->
+    <Style Selector="TextBlock.mono">
+        <Setter Property="FontFamily" Value="Cascadia Mono, JetBrains Mono, Consolas, Courier New, monospace" />
+    </Style>
+
+    <!-- Thin ScrollBar -->
+    <Style Selector="ScrollBar">
+        <Setter Property="AllowAutoHide" Value="True" />
+    </Style>
+    <Style Selector="ScrollBar:vertical">
+        <Setter Property="Width" Value="8" />
+        <Setter Property="MinWidth" Value="8" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ScrollBar:vertical /template/ Thumb">
+        <Setter Property="Background" Value="{DynamicResource MdScrollThumb}" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Margin" Value="1,2" />
+    </Style>
+    <Style Selector="ScrollBar:vertical /template/ Thumb:pointerover">
+        <Setter Property="Background" Value="{DynamicResource MdScrollThumbHover}" />
+    </Style>
+    <Style Selector="ScrollBar /template/ RepeatButton">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+
+    <!-- Flat Surface Container (no drop shadow) -->
+    <Style Selector="Border.md-card">
+        <Setter Property="Background" Value="{DynamicResource MdSurfaceCard}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdOutline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="14,12" />
+    </Style>
+
+    <!-- Navigation Drawer Button -->
+    <Style Selector="Button.nav-item">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurfaceMuted}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="10,8" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.1" />
+                <BrushTransition Property="Foreground" Duration="0:0:0.1" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button.nav-item:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource MdNavHover}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+    </Style>
+    <Style Selector="Button.nav-item.active">
+        <Setter Property="Background" Value="{DynamicResource MdNavActive}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.nav-item.active:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource MdNavActive}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+    </Style>
+
+    <!-- Primary Monochrome Button -->
+    <Style Selector="Button.md-filled">
+        <Setter Property="Background" Value="{DynamicResource MdActionPrimary}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnActionPrimary}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="13,6" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.md-filled:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource MdActionPrimaryHover}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnActionPrimary}" />
+    </Style>
+
+    <!-- Tonal Accent Button (Deep Petrol tint — active, calm, clearly clickable) -->
+    <Style Selector="Button.md-tonal">
+        <Setter Property="Background" Value="{DynamicResource MdTonalBg}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdTonalFg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdTonalBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.md-tonal:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource MdTonalHoverBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdTonalHoverBorder}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdTonalHoverFg}" />
+    </Style>
+
+    <!-- Outlined Neutral Button -->
+    <Style Selector="Button.md-outlined">
+        <Setter Property="Background" Value="{DynamicResource MdOutlinedBg}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdOutlinedBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.md-outlined:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource MdOutlinedHoverBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdOutlinedHoverBorder}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+    </Style>
+
+    <!-- Filter Chip -->
+    <Style Selector="Button.md-chip">
+        <Setter Property="Background" Value="{DynamicResource MdOutlinedBg}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurfaceMuted}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdOutline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.md-chip:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource MdHover}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdOutlineStrong}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+    </Style>
+    <Style Selector="Button.md-chip.selected">
+        <Setter Property="Background" Value="{DynamicResource MdTonalBg}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdTonalFg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdTonalBorder}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.md-chip.selected:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource MdTonalHoverBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdTonalHoverBorder}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdTonalHoverFg}" />
+    </Style>
+
+    <!-- Project Selector ComboBox -->
+    <Style Selector="ComboBox.md-select">
+        <Setter Property="Background" Value="{DynamicResource MdSurfaceCard}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdOutlinedBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="10,5" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="ComboBox.md-select:pointerover /template/ Border#Background">
+        <Setter Property="Background" Value="{DynamicResource MdOutlinedHoverBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdOutlinedHoverBorder}" />
+    </Style>
+
+    <!-- Segmented Control Container + Buttons -->
+    <Style Selector="Border.segment-group">
+        <Setter Property="Background" Value="{DynamicResource MdSegmentTrack}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdOutline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="7" />
+        <Setter Property="Padding" Value="2" />
+    </Style>
+    <Style Selector="Button.md-segment">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurfaceMuted}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="Padding" Value="11,4" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.md-segment:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource MdSegmentHoverBg}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+    </Style>
+    <Style Selector="Button.md-segment.active">
+        <Setter Property="Background" Value="{DynamicResource MdSegmentActiveBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdSegmentActiveBorder}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.md-segment.active:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource MdSegmentActiveBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MdSegmentActiveBorder}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+    </Style>
+
+    <!-- Custom TitleBar Window Caption Buttons -->
+    <Style Selector="Button.titlebar-btn">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurfaceMuted}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Width" Value="44" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Arrow" />
+    </Style>
+    <Style Selector="Button.titlebar-btn:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource MdHover}" />
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurface}" />
+    </Style>
+    <Style Selector="Button.titlebar-close:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#C42B1C" />
+        <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+    <!-- Virtualized Feed ListBox (no chrome, no selection highlight) -->
+    <Style Selector="ListBox.md-vlist">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+    </Style>
+    <Style Selector="ListBox.md-vlist ListBoxItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0,0,6,6" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Focusable" Value="False" />
+    </Style>
+    <Style Selector="ListBox.md-vlist ListBoxItem:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.md-vlist ListBoxItem:selected /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.md-vlist ListBoxItem:selected:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+
+</Styles>

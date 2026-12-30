@@ -1,9 +1,13 @@
+using System;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using RevitMCP.Shared.Commands;
+using RevitMCP.Shared.ModelFiles;
 using RevitMCP.Shared.Protocol;
+using RevitMCP.Shared.Session;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
@@ -70,9 +74,9 @@ namespace RevitMCP.Cli.Mcp.Tools
             "Use documentTitle to target a non-active document; open with activate=true to bring the opened document to the foreground. " +
             "Before 'open', call inspect_model_file: it checks the saved release (opening an older model is refused unless allowUpgrade=true — upgrading is a last resort requiring explicit user consent) " +
             "and worksharingRole ('non_workshared', 'central', 'local'). " +
-            "For a workshared CENTRAL model, pass createLocal=true to create and open a local copy in Revit's configured local files directory (Revit.ini [Directories] ProjectPath; reuses an already-open local copy if present), or detachMode ('preserve_worksets'/'discard_worksets') for an isolated detached copy; " +
+            "For a workshared CENTRAL model, pass createLocal=true to create and open a local copy in Revit's configured local files directory (Revit.ini [Directories] ProjectPath), or detachMode ('preserve_worksets'/'discard_worksets') for an isolated detached copy; " +
             "direct opening of a central model is refused by default unless allowDirectCentralOpen=true. " +
-            "If a local copy (worksharingRole='local') is ALREADY open in Revit, work, edit, and 'save' directly in it — NEVER reopen the central file or create another local copy. " +
+            "If the target file — or a local copy / central model sharing the same centralModelPath — is ALREADY open in ANY running Revit instance, 'open' is refused with DOCUMENT_ALREADY_OPEN: switch to that Revit instance and work directly in the open document instead of reopening it. " +
             "In a workshared local copy, 'save' saves only the local file, while 'sync_with_central' pushes changes to central and relinquishes worksets (call 'sync_with_central' only when the user asks).";
         public object InputSchema => new
         {
@@ -155,7 +159,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 createLocal = new
                 {
                     type = "boolean",
-                    description = "For 'open' on a workshared central model: create a new local copy in Revit's configured local files folder (Revit.ini [Directories] ProjectPath) via WorksharingUtils.CreateNewLocal and open it (default false). If a local copy of that central model is already open in Revit, activates it instead of creating a duplicate. Supports both local 'save' and 'sync_with_central'. Cannot be combined with detachMode."
+                    description = "For 'open' on a workshared central model: create a new local copy in Revit's configured local files folder (Revit.ini [Directories] ProjectPath) via WorksharingUtils.CreateNewLocal and open it (default false). Refused with DOCUMENT_ALREADY_OPEN if a local copy or the central model itself is already open in any running Revit instance. Supports both local 'save' and 'sync_with_central'. Cannot be combined with detachMode."
                 },
                 allowDirectCentralOpen = new
                 {
@@ -187,9 +191,23 @@ namespace RevitMCP.Cli.Mcp.Tools
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
         {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
             string json = arguments?.ToJsonString() ?? "{}";
             var req = JsonSerializer.Deserialize<ManageDocumentsRequest>(json, context.JsonOptions) ?? new ManageDocumentsRequest();
+
+            if (string.Equals(req.Action, "open", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(req.FilePath))
+            {
+                ManageDocumentsResult? alreadyOpenRejection = TryBuildAlreadyOpenRejection(context, req.FilePath!);
+                if (alreadyOpenRejection != null)
+                {
+                    return context.FormatMcpTextResult(
+                        idValue,
+                        JsonSerializer.Serialize(alreadyOpenRejection, context.JsonOptions),
+                        isError: true);
+                }
+            }
+
+            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
             var result = await client.ManageDocumentsAsync(req, cancellationToken).ConfigureAwait(false);
             bool isFamilyContext =
                 (result.ActiveDocument?.IsFamilyDocument == true) ||
@@ -198,7 +216,48 @@ namespace RevitMCP.Cli.Mcp.Tools
             {
                 result.Hint = "Active document is a Family (.rfa). Call describe_tool(group: \"family\") to inspect inspect_family, family_parameters (incl. copy, lookup tables, flex_test), and manage_family_geometry before writing raw C#.";
             }
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
+            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions), isError: !result.Success);
+        }
+
+        internal static ManageDocumentsResult? TryBuildAlreadyOpenRejection(McpToolContext context, string filePath)
+        {
+            string fullPath;
+            try
+            {
+                fullPath = Path.GetFullPath(filePath);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+
+            var sessions = context.Router.GetActiveSessions();
+            if (sessions.Count == 0)
+            {
+                return null;
+            }
+
+            ModelFileInfo? fileInfo = File.Exists(fullPath)
+                ? RevitFileInfoReader.TryRead(fullPath, out _)
+                : null;
+
+            RevitSessionInfo? targetSession = context.Router.TryGetTargetSession();
+            OpenDocumentMatch? match = OpenDocumentMatcher.FindMatch(sessions, fullPath, fileInfo);
+            if (match == null)
+            {
+                return null;
+            }
+
+            bool isSameInstance = targetSession != null && targetSession.ProcessId == match.Session.ProcessId;
+            return new ManageDocumentsResult
+            {
+                Success = false,
+                Action = "open",
+                ErrorCode = "DOCUMENT_ALREADY_OPEN",
+                SavedInVersion = fileInfo?.SavedInVersion,
+                SavedInBuild = fileInfo?.Build,
+                Message = OpenDocumentMatcher.FormatAlreadyOpenRejectionMessage(match, fullPath, isSameInstance)
+            };
         }
     }
 

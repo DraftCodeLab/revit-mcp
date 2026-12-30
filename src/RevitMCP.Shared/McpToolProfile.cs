@@ -20,6 +20,9 @@ namespace RevitMCP.Shared
 
         [JsonPropertyName("minimizeToTray")]
         public bool? MinimizeToTray { get; set; }
+
+        [JsonPropertyName("theme")]
+        public string? Theme { get; set; }
     }
 
     public sealed class ResolvedToolProfile

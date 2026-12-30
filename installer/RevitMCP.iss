@@ -4,7 +4,7 @@
 #define McpTitle "DraftCode Revit MCP"
 
 #ifndef AppVersion
-  #define AppVersion "5.0.1"
+  #define AppVersion "5.1.0"
 #endif
 
 #define AppPublisher "DraftCode"

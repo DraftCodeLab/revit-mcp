@@ -22,6 +22,7 @@ namespace RevitMCP.Tests
             public string? LastAvailableVersion { get; private set; }
             public string? LastAvailableLang { get; private set; }
             public string? LastTooltip { get; private set; }
+            public string? LastTheme { get; private set; }
             public int ExitCalls { get; private set; }
 
             public void UpdateTrayLocalization(string lang) => LastTrayLang = lang;
@@ -33,6 +34,8 @@ namespace RevitMCP.Tests
             }
 
             public void UpdateTrayTooltip(string tooltip) => LastTooltip = tooltip;
+
+            public void ApplyTheme(string themeMode) => LastTheme = themeMode;
 
             public void ExitApplication() => ExitCalls++;
         }
@@ -265,6 +268,17 @@ namespace RevitMCP.Tests
             Assert.Equal("1.50 MB (3 files)", vm.FormatCacheStats());
             Assert.Equal("0.00 MB (0 files)", vm.ClearCacheAndGetStats());
             Assert.Equal(1, clearCount);
+
+            Assert.Equal("system", vm.Theme);
+            Assert.True(vm.IsSystemTheme);
+            Assert.Equal("light", SettingsTabViewModel.NormalizeTheme("Light"));
+            Assert.Equal("dark", SettingsTabViewModel.NormalizeTheme("DARK"));
+            Assert.Equal("system", SettingsTabViewModel.NormalizeTheme("invalid"));
+
+            vm.Theme = "dark";
+            Assert.True(vm.IsDarkTheme);
+            Assert.False(vm.IsLightTheme);
+            Assert.False(vm.IsSystemTheme);
         }
 
         [Fact]

@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/banner.png" alt="DraftCode Revit MCP" width="100%" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/banner.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.png" />
+    <img src="assets/banner.png" alt="DraftCode Revit MCP" width="100%" />
+  </picture>
 </p>
 
 # DraftCode Revit MCP
@@ -144,7 +148,7 @@ RevitMCP.Cli.exe --profile full
 | **SQLite-модель и Staged Apply (3.0)** | Внешний снимок модели в SQLite (`sync_db` / `query_sql`) с поддержкой связанных RVT, видов/листов, геометрии/помещений, связей, предупреждений (`includeWarnings`) и каталогов аннотаций v5, мгновенным `up_to_date` и дельта-синком по `DocumentChanged`, а также безопасной пакетной правкой (`stage_sql` → `apply_changes`) с `v_staged_diff`, `dryRun`, проверкой занятости Worksharing и авто-батчингом |
 | **Произвольный код и Code Mode** | **Полный `IRevitScriptContext` + фасад `Tools.*`**: запуск инлайн-кода `code` (с автосохранением в `%LocalAppData%\RevitMCP\cache\scripts` и автоочисткой) или `.cs`-файла через `scriptPath`, точный маппинг строк `#line` / Portable PDB, `WithTransactionGroup` и трассировка `toolCalls[]` |
 | **Roslyn** | **Изолированный `AssemblyLoadContext`** (.NET 8) в отдельном модуле `RevitMCP.Scripting`, SHA-256 кэш делегатов (net48), без утечек памяти между вызовами |
-| **Интерфейс** | **Автономное приложение `Revit MCP` (Avalonia 11, системный трей)**: лента активности по проектам с выделением элементов в Revit, подключение 10 ИИ-клиентов в один клик, обновления и история версий, настройки (RU / EN) |
+| **Интерфейс** | **Автономное приложение `Revit MCP` (Avalonia 11, светлая и тёмная темы, системный трей)**: подстраивается под системную тему Windows (переключатель Системная / Светлая / Тёмная), лента активности по проектам с выделением элементов в Revit, подключение 10 ИИ-клиентов в один клик, обновления и история версий, настройки (RU / EN) |
 | **Прямой CLI-режим** | Вызов любого инструмента напрямую из терминала (`RevitMCP.Cli.exe tools`, `<tool> --help`, `--param`/`--json`) без затрат токенов на MCP-схемы |
 | **Моделирование и конструкции** | Стены, плиты с проёмами, балки, колонны, фоновое и стержневое армирование в миллиметрах |
 | **Оформление и документация** | **`manage_dimensions`** (2D и 3D-виды, цепочки, высотные отметки, `autoStagger`), **`manage_tags`** (марки и выноски с полкой/прямые), **`manage_annotations`** (линии, текст, облака, штриховки), **`manage_sheets`** (листы и видовые экраны) и 3D-виды/VV в **`visual_override`** |
@@ -229,7 +233,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # полная сборка дистрибутива (все версии + установщик)
-.\build-installer.ps1 -AppVersion 5.0.1
+.\build-installer.ps1 -AppVersion 5.1.0
 ```
 
 ### Поддерживаемые версии Revit

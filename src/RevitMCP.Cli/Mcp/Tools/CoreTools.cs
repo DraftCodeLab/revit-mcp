@@ -37,7 +37,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     {
         public string Name => "list_revit_instances";
         public bool RequiresRevitInstance => false;
-        public string Description => "List all running Revit instances with version, PID, active document, and UI status. Compare revitVersion with the model's savedInVersion from inspect_model_file to pick the instance that opens a file without upgrading it. An instance with isDocumentOpen=false is still usable: create a document with manage_documents action 'new_project'/'new_family' or open one with 'open'.";
+        public string Description => "List all running Revit instances with version, PID, active document, all open documents (with file paths and centralModelPath for workshared models), and UI status. Check openDocuments before opening any file: if the model (or a local copy of its central model) is already open in any instance, work in that instance instead of reopening it. Compare revitVersion with the model's savedInVersion from inspect_model_file to pick the instance that opens a file without upgrading it. An instance with isDocumentOpen=false is still usable: create a document with manage_documents action 'new_project'/'new_family' or open one with 'open'.";
         public object InputSchema => new
         {
             type = "object",

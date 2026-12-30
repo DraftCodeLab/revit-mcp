@@ -29,8 +29,9 @@ namespace RevitMCP.Cli.Mcp.Tools
             "and compare it with installed and running Revit releases. Call this BEFORE manage_documents 'open': it returns " +
             "savedInVersion, workshared, worksharingRole ('non_workshared', 'central', 'local', 'workshared_unknown', 'unknown'), " +
             "centralModelPath, installedVersions, runningInstances and a recommendation " +
-            "('open_in_running_instance', 'launch_revit', 'confirm_upgrade', 'cannot_open' or 'unknown_version') with the processId or " +
-            "release to use. 'unknown_version' means the file could not be read or its release could not be determined — " +
+            "('already_open', 'open_in_running_instance', 'launch_revit', 'confirm_upgrade', 'cannot_open' or 'unknown_version') with the processId or " +
+            "release to use. 'already_open' means the model (or a local copy of the same central model) is already open in a running Revit instance — " +
+            "work directly in that open document instead of reopening it. 'unknown_version' means the file could not be read or its release could not be determined — " +
             "inspect the message before opening. 'confirm_upgrade' is a last resort and needs the user's explicit consent: opening a model " +
             "in a newer Revit upgrades its format and the upgrade cannot be undone once saved.";
 
@@ -70,12 +71,15 @@ namespace RevitMCP.Cli.Mcp.Tools
             List<RevitInstallation> installed = RevitInstallations.Discover();
             List<RevitSessionInfo> sessions = context.Router.GetActiveSessions();
 
+            OpenDocumentMatch? alreadyOpenMatch = OpenDocumentMatcher.FindMatch(sessions, fullPath, info);
+
             string? savedInVersion = info?.SavedInVersion;
             int savedInNumber = RevitFileInfoReader.ParseLeadingNumber(savedInVersion);
 
-            RevitSessionInfo? matchingSession = savedInVersion == null
-                ? null
-                : sessions.FirstOrDefault(s => RevitFileInfoReader.CompareVersions(s.RevitVersion, savedInVersion) == 0);
+            RevitSessionInfo? matchingSession = alreadyOpenMatch?.Session
+                ?? (savedInVersion == null
+                    ? null
+                    : sessions.FirstOrDefault(s => RevitFileInfoReader.CompareVersions(s.RevitVersion, savedInVersion) == 0));
 
             RevitInstallation? matchingInstallation = savedInVersion == null
                 ? null
@@ -100,7 +104,24 @@ namespace RevitMCP.Cli.Mcp.Tools
                 ? "none"
                 : string.Join(", ", sessions.Select(s => $"Revit {s.RevitVersion} (PID {s.ProcessId}{(string.IsNullOrEmpty(s.ActiveDocumentTitle) ? string.Empty : $", doc: {s.ActiveDocumentTitle}")})"));
 
-            if (savedInVersion == null)
+            if (alreadyOpenMatch != null)
+            {
+                recommendation = "already_open";
+                string docTitle = string.IsNullOrWhiteSpace(alreadyOpenMatch.Document.Title)
+                    ? Path.GetFileNameWithoutExtension(alreadyOpenMatch.Document.PathName ?? fullPath)
+                    : alreadyOpenMatch.Document.Title;
+                string matchDetail = string.Equals(alreadyOpenMatch.MatchedBy, "central_model_path", StringComparison.OrdinalIgnoreCase) &&
+                                     !string.IsNullOrWhiteSpace(alreadyOpenMatch.MatchedCentralModelPath)
+                    ? $"matched by central model path '{alreadyOpenMatch.MatchedCentralModelPath}'"
+                    : $"matched by file path '{alreadyOpenMatch.Document.PathName ?? fullPath}'";
+                string activateClause = alreadyOpenMatch.Document.IsActive
+                    ? "It is already active — work directly in it."
+                    : $"Activate it with manage_documents(action='activate', documentTitle='{docTitle}', processId={alreadyOpenMatch.Session.ProcessId}) and work directly in it.";
+                message = $"This model is ALREADY OPEN in Revit {alreadyOpenMatch.Session.RevitVersion} (PID {alreadyOpenMatch.Session.ProcessId}) as '{docTitle}' ({matchDetail}). " +
+                          $"Do not open it again (including in another Revit instance, as a new local copy, or detached). " +
+                          $"Target processId={alreadyOpenMatch.Session.ProcessId} (or call select_revit_instance with processId={alreadyOpenMatch.Session.ProcessId}). {activateClause}";
+            }
+            else if (savedInVersion == null)
             {
                 recommendation = "unknown_version";
                 message = info == null
@@ -144,7 +165,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                           $"Install Revit {savedInVersion} or newer, or ask the user for an exported/older copy.";
             }
 
-            if (info?.IsWorkshared == true)
+            if (alreadyOpenMatch == null && info?.IsWorkshared == true)
             {
                 if (string.Equals(info.WorksharingRole, "central", StringComparison.OrdinalIgnoreCase))
                 {
@@ -182,8 +203,22 @@ namespace RevitMCP.Cli.Mcp.Tools
                     processId = s.ProcessId,
                     revitVersion = s.RevitVersion,
                     activeDocumentTitle = s.ActiveDocumentTitle,
-                    activeDocumentPath = s.ActiveDocumentPath
+                    activeDocumentPath = s.ActiveDocumentPath,
+                    openDocuments = s.OpenDocuments
                 }),
+                alreadyOpenIn = alreadyOpenMatch == null
+                    ? null
+                    : new
+                    {
+                        processId = alreadyOpenMatch.Session.ProcessId,
+                        revitVersion = alreadyOpenMatch.Session.RevitVersion,
+                        documentTitle = alreadyOpenMatch.Document.Title,
+                        documentPath = alreadyOpenMatch.Document.PathName,
+                        centralModelPath = alreadyOpenMatch.Document.CentralModelPath,
+                        worksharingRole = alreadyOpenMatch.Document.WorksharingRole,
+                        isActive = alreadyOpenMatch.Document.IsActive,
+                        matchedBy = alreadyOpenMatch.MatchedBy
+                    },
                 matchingRunningProcessId = matchingSession?.ProcessId,
                 matchingInstalledVersion = matchingInstallation?.Version,
                 upgradeRequired,

@@ -50,7 +50,7 @@ namespace RevitMCP.App
             _vm.BindHost(OnTabSwitched, OpenExternalUrl);
             _vm.Activity.BindHost(OnProjectSelected, _ => RenderActivityList(), OnClearActivityRequested);
             _vm.Clients.BindHost(() => _vm.Settings.Language, ShowSnackbar);
-            _vm.Settings.BindHost(ShowSnackbar, OnLanguageChanged, _vm.Updates.OnAutoInstallSettingChanged);
+            _vm.Settings.BindHost(ShowSnackbar, OnLanguageChanged, _vm.Updates.OnAutoInstallSettingChanged, OnThemeChanged);
             _vm.Updates.BindHost(
                 () => _vm.Settings.Language,
                 ShowSnackbar,
@@ -62,6 +62,7 @@ namespace RevitMCP.App
             InitializeComponent();
 
             _vm.Settings.LoadPreferences();
+            _appHost.ApplyTheme(_vm.Settings.Theme);
             _vm.SidebarVersionText = $"v{ResolveAppVersion()}";
             ApplyLocalization();
             LoadActivityHistory();
@@ -100,6 +101,7 @@ namespace RevitMCP.App
 
             Closing += OnWindowClosing;
             PropertyChanged += OnWindowPropertyChanged;
+            ActualThemeVariantChanged += (_, _) => OnActualThemeVariantChanged();
         }
 
         private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -167,6 +169,18 @@ namespace RevitMCP.App
             RenderActivityList();
             _vm.Clients.Refresh();
             _vm.Updates.Refresh();
+        }
+
+        private void OnThemeChanged(string themeMode)
+        {
+            _appHost.ApplyTheme(themeMode);
+            OnActualThemeVariantChanged();
+        }
+
+        private void OnActualThemeVariantChanged()
+        {
+            _vm.NotifyThemeChanged();
+            _vm.Clients.Refresh();
         }
 
         private static void OpenExternalUrl(string url)

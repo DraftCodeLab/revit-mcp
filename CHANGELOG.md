@@ -2,6 +2,19 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [5.1.0] - 2026-12-30
+
+### Added
+- **Light & dark themes in `RevitMCP.App`** — added a calm paired theme system (**Light Engineering** and **Calm Monochrome Dark**) using Avalonia `ThemeDictionaries` and `{DynamicResource}`. Defaults to the Windows system theme (`Default`) with an instant **System / Light / Dark** switcher in Settings persisted in `settings.json` (`theme`).
+- **Open-document guard across Revit instances (`OpenDocumentMatcher`)** — prevents `manage_documents(action='open')` and `launch_revit` from opening a `.rvt`/`.rfa` file that is already open in the current or any other running Revit instance. Matches both direct file paths and Worksharing central model paths (local copy ↔ central ↔ other local copy), publishes full `OpenDocuments` metadata in session snapshots, and returns actionable instructions (`processId` / `select_revit_instance` / `manage_documents(action='activate')`).
+
+### Changed
+- **Refreshed DraftCode visual identity & compact desktop UI** — replaced the high-saturation navy/cyan/orange Material styling with a calm, flat engineering layout in `RevitMCP.App` (unified `#2E7D96` Deep Petrol and `#CF652E` Terracotta brand mark, monochrome primary controls, tonal petrol secondary actions, subtle `6–8 px` corners without drop shadows, linear sidebar icons, monospace technical metadata, and explicit `Configure manually` button styling for not-installed AI clients).
+- **Adaptive light/dark repository banners & refreshed icons** — regenerated `RevitMCP.ico`, ribbon icons (`16/32/64 px`), and minimal `assets/banner.png` + `assets/banner-light.png` covers with `<picture>` dark/light switching in `README.md` and `README.ru.md`.
+
+### Tests
+- Added 9 open-document guard unit tests (`OpenDocumentGuardTests`) and theme normalization/switching coverage in `AppViewModelsTests` (562 passing tests total).
+
 ## [5.0.1] - 2026-12-30
 
 ### Fixed

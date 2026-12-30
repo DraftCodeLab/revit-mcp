@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -79,6 +81,7 @@ namespace RevitMCP.Plugin
         private string? _activeDocPath;
         private string? _activeDocKey;
         private bool _isDocOpen;
+        private List<SessionOpenDocumentInfo> _openDocuments = new List<SessionOpenDocumentInfo>();
         private DateTime _lastHeartbeatUtc = DateTime.UtcNow;
 
         private const uint WmNull = 0x0000;
@@ -179,6 +182,7 @@ namespace RevitMCP.Plugin
                 application.ControlledApplication.DocumentOpened += OnDocumentOpened;
                 application.ControlledApplication.DocumentCreated += OnDocumentCreated;
                 application.ControlledApplication.DocumentClosed += OnDocumentClosed;
+                application.ControlledApplication.DocumentSavedAs += OnDocumentSavedAs;
                 application.ControlledApplication.DocumentChanged += DocumentChangeTracker.OnDocumentChanged;
                 application.ControlledApplication.DocumentSaved += DocumentChangeTracker.OnDocumentSaved;
                 application.ControlledApplication.DocumentSynchronizedWithCentral += DocumentChangeTracker.OnDocumentSynchronizedWithCentral;
@@ -213,6 +217,7 @@ namespace RevitMCP.Plugin
                     _uiApp.ControlledApplication.DocumentOpened -= OnDocumentOpened;
                     _uiApp.ControlledApplication.DocumentCreated -= OnDocumentCreated;
                     _uiApp.ControlledApplication.DocumentClosed -= OnDocumentClosed;
+                    _uiApp.ControlledApplication.DocumentSavedAs -= OnDocumentSavedAs;
                     _uiApp.ControlledApplication.DocumentChanged -= DocumentChangeTracker.OnDocumentChanged;
                     _uiApp.ControlledApplication.DocumentSaved -= DocumentChangeTracker.OnDocumentSaved;
                     _uiApp.ControlledApplication.DocumentSynchronizedWithCentral -= DocumentChangeTracker.OnDocumentSynchronizedWithCentral;
@@ -274,7 +279,7 @@ namespace RevitMCP.Plugin
         {
             if (e.Document != null)
             {
-                UpdateDocState(e.Document);
+                RefreshOpenDocumentsOnUiThread(e.Document.Application, e.Document);
             }
         }
 
@@ -282,7 +287,15 @@ namespace RevitMCP.Plugin
         {
             if (e.Document != null)
             {
-                UpdateDocState(e.Document);
+                RefreshOpenDocumentsOnUiThread(e.Document.Application, e.Document);
+            }
+        }
+
+        private void OnDocumentSavedAs(object? sender, DocumentSavedAsEventArgs e)
+        {
+            if (e.Document != null)
+            {
+                RefreshOpenDocumentsOnUiThread(e.Document.Application, e.Document);
             }
         }
 
@@ -297,9 +310,18 @@ namespace RevitMCP.Plugin
                 _activeDocKey = null;
                 _isDocOpen = false;
                 _editMode = null;
+                _openDocuments = new List<SessionOpenDocumentInfo>();
             }
-            RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
-            UpdateSessionRegistry();
+
+            if (sender is Autodesk.Revit.ApplicationServices.Application app)
+            {
+                RefreshOpenDocumentsOnUiThread(app, null);
+            }
+            else
+            {
+                RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
+                UpdateSessionRegistry();
+            }
 
             if (!string.IsNullOrWhiteSpace(closedKey))
             {
@@ -372,14 +394,27 @@ namespace RevitMCP.Plugin
                 }
 
                 string? currentDocTitle;
+                string? currentDocPath;
+                int cachedDocCount;
                 lock (_stateLock)
                 {
                     currentDocTitle = _activeDocTitle;
+                    currentDocPath = _activeDocPath;
+                    cachedDocCount = _openDocuments.Count;
                 }
 
-                if (doc != null && currentDocTitle != doc.Title)
+                int liveDocCount = CountNonLinkedDocuments(uiapp.Application);
+                string? liveDocPath = doc == null
+                    ? null
+                    : (doc.IsModelInCloud ? doc.GetCloudModelPath()?.GetModelGUID().ToString() : doc.PathName);
+
+                bool docsChanged = liveDocCount != cachedDocCount ||
+                                   (doc != null && (currentDocTitle != doc.Title || !string.Equals(currentDocPath, liveDocPath, StringComparison.OrdinalIgnoreCase))) ||
+                                   (doc == null && currentDocTitle != null);
+
+                if (docsChanged)
                 {
-                    UpdateDocState(doc);
+                    RefreshOpenDocumentsOnUiThread(uiapp.Application, doc);
                 }
             }
 
@@ -391,17 +426,79 @@ namespace RevitMCP.Plugin
             }
         }
 
-        private void UpdateDocState(Document doc)
+        internal static void TryRefreshDocumentsFromUiThread(UIApplication uiApp)
         {
-            string title = doc.Title;
-            string? path = doc.IsModelInCloud ? doc.GetCloudModelPath()?.GetModelGUID().ToString() : doc.PathName;
-            string key = DocumentKeyResolver.Resolve(doc);
+            try
+            {
+                _instance?.RefreshOpenDocumentsOnUiThread(uiApp.Application, uiApp.ActiveUIDocument?.Document);
+            }
+            catch (Exception caughtEx)
+            {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpApp", caughtEx);
+            }
+        }
+
+        private static int CountNonLinkedDocuments(Autodesk.Revit.ApplicationServices.Application app)
+        {
+            int count = 0;
+            try
+            {
+                foreach (Document d in app.Documents)
+                {
+                    if (!d.IsLinked) count++;
+                }
+            }
+            catch (Exception caughtEx)
+            {
+                RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpApp", caughtEx);
+            }
+            return count;
+        }
+
+        private void RefreshOpenDocumentsOnUiThread(Autodesk.Revit.ApplicationServices.Application? app, Document? activeDoc)
+        {
+            var openDocs = new List<SessionOpenDocumentInfo>();
+            if (app != null)
+            {
+                try
+                {
+                    foreach (Document d in app.Documents)
+                    {
+                        if (d.IsLinked) continue;
+                        bool isActive = DocumentInspectAndCloseService.SameDocument(d, activeDoc);
+                        var info = DocumentInspectAndCloseService.ToDocumentInfo(d, isActive);
+                        openDocs.Add(new SessionOpenDocumentInfo
+                        {
+                            Title = info.Title,
+                            PathName = string.IsNullOrWhiteSpace(info.PathName) ? null : info.PathName,
+                            IsActive = info.IsActive,
+                            IsWorkshared = info.IsWorkshared,
+                            IsDetached = info.IsDetached,
+                            WorksharingRole = info.WorksharingRole,
+                            CentralModelPath = info.CentralModelPath,
+                            IsFamilyDocument = info.IsFamilyDocument
+                        });
+                    }
+                }
+                catch (Exception caughtEx)
+                {
+                    RevitMCP.Shared.Diagnostics.ExceptionTrace.Log("RevitMcpApp", caughtEx);
+                }
+            }
+
+            string? activeTitle = activeDoc?.Title;
+            string? activePath = activeDoc == null
+                ? null
+                : (activeDoc.IsModelInCloud ? activeDoc.GetCloudModelPath()?.GetModelGUID().ToString() : activeDoc.PathName);
+            string? activeKey = activeDoc == null ? null : DocumentKeyResolver.Resolve(activeDoc);
+
             lock (_stateLock)
             {
-                _activeDocTitle = title;
-                _activeDocPath = path;
-                _activeDocKey = key;
-                _isDocOpen = true;
+                _openDocuments = openDocs;
+                _activeDocTitle = activeTitle;
+                _activeDocPath = activePath;
+                _activeDocKey = activeKey;
+                _isDocOpen = activeDoc != null || openDocs.Count > 0;
             }
             RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
             UpdateSessionRegistry();
@@ -598,6 +695,7 @@ namespace RevitMCP.Plugin
             string? activeDocPath;
             string? activeDocTitle;
             string? activeDocKey;
+            List<SessionOpenDocumentInfo> openDocuments;
 
             lock (_stateLock)
             {
@@ -613,6 +711,7 @@ namespace RevitMCP.Plugin
                 activeDocTitle = _activeDocTitle;
                 activeDocKey = _activeDocKey;
                 isDocOpen = _isDocOpen;
+                openDocuments = _openDocuments.ToList();
             }
 
             if (_taskDispatcher?.IsExecuting == true)
@@ -657,6 +756,7 @@ namespace RevitMCP.Plugin
                 ActiveDocumentTitle = activeDocTitle,
                 ActiveDocumentKey = activeDocKey,
                 IsDocumentOpen = isDocOpen,
+                OpenDocuments = openDocuments,
                 UiState = uiState,
                 BusyReason = busyReason,
                 LastIdlingUtc = lastIdlingUtc,
